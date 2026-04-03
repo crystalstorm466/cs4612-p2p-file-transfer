@@ -1,97 +1,117 @@
-#include <algorithm>
-#include <cstdint>
-#include <cstdio>
-#include <stdlib.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
+#include "tracker.h"
+#include "peer.h"
 #include <iostream>
 #include <string>
-#include <vector>
-#include "server.h"
 
-#define CHUNK_SIZE 1024
-
-std::vector<file_info> files;
-std::mutex mtx;
-
-int server::calculate_chunk_number(uint32_t.file_len) {
-  int chunk_num = len / CHUNK_SIZE;
-  if ((chunk_num * CHUNK_SIZE) < file_len) {
-    chunk_num += 1;
-  }
-  return chunk_num;
+void run_tracker(int port) {
+    try {
+        Tracker tracker(port);
+        tracker.start();
+    } catch(const std::exception& e) {
+        std::cerr << "[Error] Tracker failed: " << e.what() << "\n";
+    }
 }
 
-int server::register_reply(int process_fd, struct sockaddr_in client_address) {
-  uint16_t num_files;
-  std::string file_name;
-  uint32_t file_len;
-  std::vector<file_info> temp_files = files;
-  std::string response = "registered";
+void run_peer(const std::string& t_ip, int t_port, int local_port, const std::string& announce_ip) {
+    try {
+        Peer peer(t_ip, t_port, local_port, announce_ip);
+        peer.start_seeder();
 
-  std::cout << "client:" << inet_ntoa(client_address.sin_addr)<<":" << client_address.sin_port << std::endl;
-  uint16_t port;
-  if (recv(process_fd, &port, sizeof(port), 0) < 0 ) {
-    perror("client connection failed\n");
-    return -1;
-  }
+        std::string command;
+        std::cout << std::unitbuf << "\n=== P2P File Transfer Peer ===\n";
+        std::cout << std::unitbuf << "Connected to Tracker: " << t_ip << ":" << t_port << "\n";
+        std::cout << std::unitbuf << "Local seeder port: " << local_port << "\n\n";
+        std::vector<std::string> cached_files;
 
-  if (recv(process_fd, $num_files, sizeof(num_files), 0) < 0) {
-      perror ("client connection failed");
-      return -1;
-  }
+        while (true) {
+            std::cout << std::unitbuf << "p2p> ";
+            std::cin >> command;
+            
+            if (command == "share") {
+                std::string filepath;
+                std::getline(std::cin >> std::ws, filepath);
+                peer.share_file(filepath);
+            } 
+            else if (command == "list") {
+                cached_files = peer.list_files();
+                if (cached_files.empty()) {
+                    std::cout << std::unitbuf << "No files available on tracker.\n";
+                } else {
+                    std::cout << std::unitbuf << "Available files:\n";
+                    for (size_t i = 0; i < cached_files.size(); ++i) {
+                        std::cout << std::unitbuf << "  [" << (i + 1) << "] " << cached_files[i] << "\n";
+                    }
+                }
+            }
+            else if (command == "download") {
+                std::string input;
+                std::getline(std::cin >> std::ws, input);
+                
+                std::string filename = input;
+                bool is_num = !input.empty();
+                for (char c : input) {
+                    if (!std::isdigit(c)) { is_num = false; break; }
+                }
 
-  for (int i = 0 ; i < file_len; i++) {
-    if (recv(process_fd,  &file_len, sizeof(file_len), 0) < 0) {
-      strcut peer temp_peer;
-      temp_peer.client_address = client_address.sin_port.s_addr;
-      temp_peer.port = port;
-      int chunk_size = calculate_chunk_number(file_len);
-
-      for (int j = 0; j < chunk_size; j++) {
-        temp_peer.chunks.push_bacK(j);
-      }
-
-      struct file_info temp_file_info;
-      temp_files_info.file_name = file_name;
-      temp_file_info.file_len = file_len;
-      temp_file_info.peers.push_bacK(temp_peer);
-      temp_files.push_bacK(temp_file_info);
+                if (is_num) {
+                    size_t idx = std::stoull(input) - 1;
+                    if (idx < cached_files.size()) {
+                        filename = cached_files[idx];
+                        std::cout << std::unitbuf << "[Selected cached file]: " << filename << "\n";
+                    } else {
+                        std::cout << std::unitbuf << "[Warn] Number not in last list output, assuming literal filename.\n";
+                    }
+                }
+                
+                peer.download_file(filename);
+            }
+            else if (command == "exit" || command == "quit") {
+                break;
+            }
+            else if (command == "help") {
+                std::cout << std::unitbuf << "Available commands:\n";
+                std::cout << std::unitbuf << "  share <filepath>    - Register a file to the tracker (paths with spaces supported)\n";
+                std::cout << std::unitbuf << "  list                - List available files on tracker\n";
+                std::cout << std::unitbuf << "  download <name|num> - Download a file by its literal name or number from the list\n";
+                std::cout << std::unitbuf << "  exit                - Quit\n";
+            }
+            else {
+                std::cout << std::unitbuf << "Unknown command. Type 'help' for options.\n";
+            }
+        }
+    } catch(const std::exception& e) {
+        std::cerr << "[Error] Peer failed: " << e.what() << "\n";
     }
-
-    mtx.lock();
-    files = temp_files;
-    mtx.lock();
-    files = temp_files;
-    mtx.unlock();
-
-    send(process_fd, &response, sizeof(response), 0);
-
-    close(process_fd);
-    return 0;
-  }
-
-  int server::file_list_reply(int process_fd) {
-    uint16_t num_files = files.size();
-    send(process_fd, $num_files, sizeof(file_name));
-    for (int i = 0; i < num_files; i++) {
-      send(process_fd, $files[i].file_name, sizeof(fils[i].file_name),0);
-      send(process_fd, &files[i].file_len, sizeof(files[i].file_len), 0);
-  
-    }
-    close(process_fd);
-    return 0;
-
-
-
-  }
-  
 }
 
-int main (int argc, char *argv[]) {
-  
-  printf("Secure Software Development Project");
+int main(int argc, char* argv[]) {
+    if (argc < 2) {
+        std::cout << std::unitbuf << "Usage:\n";
+        std::cout << std::unitbuf << "  " << argv[0] << " tracker <port>\n";
+        std::cout << std::unitbuf << "  " << argv[0] << " peer <tracker_ip> <tracker_port> <local_port> [announce_ip]\n";
+        return 1;
+    }
 
+    std::string mode = argv[1];
+    if (mode == "tracker") {
+        int port = (argc >= 3) ? std::stoi(argv[2]) : 8080;
+        run_tracker(port);
+    } 
+    else if (mode == "peer") {
+        if (argc < 5) {
+             std::cout << std::unitbuf << "Usage: " << argv[0] << " peer <tracker_ip> <tracker_port> <local_port> [announce_ip]\n";
+             return 1;
+        }
+        std::string t_ip = argv[2];
+        int t_port = std::stoi(argv[3]);
+        int local_port = std::stoi(argv[4]);
+        std::string announce_ip = "";
+        if (argc >= 6) { announce_ip = argv[5]; }
+        run_peer(t_ip, t_port, local_port, announce_ip);
+    }
+    else {
+        std::cout << std::unitbuf << "Invalid mode. Use 'tracker' or 'peer'.\n";
+    }
 
-  return 0;
+    return 0;
 }
