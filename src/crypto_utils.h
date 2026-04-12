@@ -8,7 +8,7 @@
 #include <botan/pubkey.h>
 #include <botan/secmem.h>
 #include <botan/system_rng.h>
-#include <botan/x25519.h>
+#include <botan/curve25519.h> // Changed from x25519.h
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -37,7 +37,8 @@ public:
   static std::string hash_file(const std::string &filepath);
 
 private:
-  Botan::X25519_PrivateKey m_priv_key;
+  // Changed from X25519_PrivateKey
+  Botan::Curve25519_PrivateKey m_priv_key; 
   Botan::secure_vector<uint8_t> m_session_key; // 32 bytes for ChaCha20
   std::unique_ptr<Botan::Cipher_Mode> m_enc;
   std::unique_ptr<Botan::Cipher_Mode> m_dec;

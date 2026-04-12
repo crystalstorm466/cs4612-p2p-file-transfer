@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(BOTAN REQUIRED IMPORTED_TARGET botan-3)
+pkg_check_modules(BOTAN REQUIRED  botan-2)
 
 include_directories(${BOTAN_INCLUDE_DIRS})
 link_directories(${BOTAN_LIBRARY_DIRS})
