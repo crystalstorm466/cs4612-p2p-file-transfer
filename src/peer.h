@@ -14,6 +14,7 @@ public:
     ~Peer();
 
     void start_seeder();
+    void stop();
     void share_file(const std::string& filepath);
     std::vector<std::string> list_files();
     void download_file(const std::string& filename);

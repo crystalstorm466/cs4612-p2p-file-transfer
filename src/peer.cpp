@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <cstring>
 #include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <unistd.h>
 #include <netdb.h>
 
@@ -26,14 +28,54 @@ Peer::Peer(const std::string& tracker_ip, int tracker_port, int local_port, cons
     }
 }
 
+// Peer::~Peer() {
+//     m_running = false;
+//     close(m_seeder_sock);
+//     if (m_seeder_thread.joinable()) {
+//         m_seeder_thread.join();
+//     }
+// }
+
 Peer::~Peer() {
+    stop();
+}
+void Peer::stop() {
+    // Only run if we are actually running
+    if (!m_running) return;
     m_running = false;
-    close(m_seeder_sock);
+
+    // 1. Trigger shutdown to stop new connections at the OS level
+    shutdown(m_seeder_sock, SHUT_RDWR);
+
+    // 2. The "Wakeup Call": Connect to ourselves to unblock accept()
+    int dummy_sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (dummy_sock >= 0) {
+        sockaddr_in loopback{};
+        loopback.sin_family = AF_INET;
+        loopback.sin_addr.s_addr = inet_addr("127.0.0.1");
+        loopback.sin_port = htons(m_local_port);
+
+        // Set a tiny timeout so connect doesn't hang if the port is already closed
+        struct timeval tv;
+        tv.tv_sec = 0;
+        tv.tv_usec = 100000; // 100ms
+        setsockopt(dummy_sock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&tv, sizeof tv);
+
+        connect(dummy_sock, (struct sockaddr*)&loopback, sizeof(loopback));
+        close(dummy_sock);
+    }
+
+    // 3. Join the thread
     if (m_seeder_thread.joinable()) {
         m_seeder_thread.join();
     }
-}
 
+    // 4. Final cleanup
+    if (m_seeder_sock >= 0) {
+        close(m_seeder_sock);
+        m_seeder_sock = -1;
+    }
+}
 int Peer::connect_to_tracker() {
     struct addrinfo hints{}, *res;
     hints.ai_family = AF_INET;
@@ -72,8 +114,11 @@ void Peer::seeder_loop() {
         sockaddr_in peer_addr{};
         socklen_t peer_len = sizeof(peer_addr);
         int peer_sock = accept(m_seeder_sock, (struct sockaddr*)&peer_addr, &peer_len);
-        if (peer_sock < 0) continue;
-
+        if (!m_running) {
+            if (peer_sock < 0) close(peer_sock);
+            break;
+        }
+        if (peer_sock < 0 ) continue;
         std::thread(&Peer::handle_peer_connection, this, peer_sock).detach();
     }
 }

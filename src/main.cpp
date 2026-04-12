@@ -22,8 +22,8 @@ void run_peer(const std::string& t_ip, int t_port, int local_port, const std::st
         std::cout << std::unitbuf << "Connected to Tracker: " << t_ip << ":" << t_port << "\n";
         std::cout << std::unitbuf << "Local seeder port: " << local_port << "\n\n";
         std::vector<std::string> cached_files;
-
-        while (true) {
+        bool menu = true;
+        while (menu) {
             std::cout << std::unitbuf << "p2p> ";
             std::cin >> command;
             
@@ -66,6 +66,8 @@ void run_peer(const std::string& t_ip, int t_port, int local_port, const std::st
                 peer.download_file(filename);
             }
             else if (command == "exit" || command == "quit") {
+                menu = false;
+                peer.stop();
                 break;
             }
             else if (command == "help") {
@@ -108,6 +110,7 @@ int main(int argc, char* argv[]) {
         std::string announce_ip = "";
         if (argc >= 6) { announce_ip = argv[5]; }
         run_peer(t_ip, t_port, local_port, announce_ip);
+        return 1;
     }
     else {
         std::cout << std::unitbuf << "Invalid mode. Use 'tracker' or 'peer'.\n";
