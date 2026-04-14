@@ -16,9 +16,14 @@ Currently only tested on Ubuntu 24 and Arch Linux. MacOS might work.
         cd botan2
         makepkg -si
 
-    Fedora Linux: sudo dnf install botan2-devel
-    MacOs: brew install botan@2
-    Ubuntu Linux: sudo apt install libbotan-2-dev
+    Fedora Linux: 
+        sudo dnf install cmake pkg-config botan2-devel
+    
+    MacOS: 
+        brew install cmake pkg-config readline
+        brew install botan@2
+    
+    Ubuntu Linux: sudo apt install libbotan-2-dev pkg-config
 
 ```
 
