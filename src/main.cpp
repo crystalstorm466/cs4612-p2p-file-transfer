@@ -2,6 +2,10 @@
 #include "peer.h"
 #include <iostream>
 #include <string>
+#include <sstream>
+
+#include <readline/readline.h>
+#include <readline/history.h>
 
 void run_tracker(int port) {
     try {
@@ -24,13 +28,36 @@ void run_peer(const std::string& t_ip, int t_port, int local_port, const std::st
         std::vector<std::string> cached_files;
         bool menu = true;
         while (menu) {
-            std::cout << std::unitbuf << "p2p> ";
-            std::cin >> command;
-            
+          char* input_c = readline("p2p> ");
+//            std::cout << std::unitbuf << "p2p> ";
+//            std::cin >> command;
+           if (!input_c) {
+             std::cout << "\n";
+             peer.stop();
+           } 
+           std::string input(input_c);
+           free(input_c);
+
+           if (!input.empty()) {
+               add_history(input.c_str());
+           }
+           std::istringstream iss(input);
+           std::string command;
+           iss >> command;
+
             if (command == "share") {
                 std::string filepath;
-                std::getline(std::cin >> std::ws, filepath);
-                peer.share_file(filepath);
+                std::getline(iss >> std::ws, filepath);
+
+                if (!filepath.empty()) {
+                    filepath.erase(filepath.find_last_not_of(" \n\r\t") + 1);
+                }
+
+                if (!filepath.empty()) {
+                    peer.share_file(filepath);
+                } else {
+                    std::cout << "Usage: share <filepath>\n";
+                }
             } 
             else if (command == "list") {
                 cached_files = peer.list_files();
@@ -44,25 +71,30 @@ void run_peer(const std::string& t_ip, int t_port, int local_port, const std::st
                 }
             }
             else if (command == "download") {
-                std::string input;
-                std::getline(std::cin >> std::ws, input);
-                
-                std::string filename = input;
-                bool is_num = !input.empty();
-                for (char c : input) {
+                std::string arg;
+                std::getline(iss >> std::ws, arg);
+
+                if (arg.empty()) {
+                    std::cout << "Usage: download <name|num>\n";
+                    continue;
+                }
+
+                std::string filename = arg;
+                bool is_num = true;
+                for (char c : arg) {
                     if (!std::isdigit(c)) { is_num = false; break; }
                 }
 
                 if (is_num) {
-                    size_t idx = std::stoull(input) - 1;
+                    size_t idx = std::stoull(arg) - 1;
                     if (idx < cached_files.size()) {
                         filename = cached_files[idx];
-                        std::cout << std::unitbuf << "[Selected cached file]: " << filename << "\n";
+                        std::cout << "[Selected cached file]: " << filename << "\n";
                     } else {
-                        std::cout << std::unitbuf << "[Warn] Number not in last list output, assuming literal filename.\n";
+                        std::cout << "[Warn] Number not in last list output, assuming literal filename.\n";
                     }
                 }
-                
+
                 peer.download_file(filename);
             }
             else if (command == "exit" || command == "quit") {

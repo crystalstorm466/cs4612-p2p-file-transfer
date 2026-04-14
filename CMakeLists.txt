@@ -21,5 +21,6 @@ add_executable(p2p_transfer
 
 target_link_libraries(p2p_transfer 
     ${BOTAN_LIBRARIES} 
-    Threads::Threads 
+    Threads::Threads
+    readline
 )
