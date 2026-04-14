@@ -6,6 +6,7 @@
 
 #include <readline/readline.h>
 #include <readline/history.h>
+#include <cstdlib>
 
 void run_tracker(int port) {
     try {
@@ -51,6 +52,25 @@ void run_peer(const std::string& t_ip, int t_port, int local_port, const std::st
 
                 if (!filepath.empty()) {
                     filepath.erase(filepath.find_last_not_of(" \n\r\t") + 1);
+                }
+                // 2. Remove surrounding quotes if the user typed them
+                if (filepath.size() >= 2 &&
+                    ((filepath.front() == '"' && filepath.back() == '"') ||
+                    (filepath.front() == '\'' && filepath.back() == '\''))) {
+                    filepath = filepath.substr(1, filepath.size() - 2);
+                    }
+
+                    // 3. Remove backslashes used by readline to escape spaces (e.g., "My\ File.txt" -> "My File.txt")
+                    size_t pos = 0;
+                while ((pos = filepath.find("\\ ", pos)) != std::string::npos) {
+                    filepath.erase(pos, 1); // Erase the backslash
+                }
+
+                if (!filepath.empty() && filepath.front() == '~') {
+                    const char* home_dir = std::getenv("HOME");
+                    if (home_dir) {
+                        filepath.replace(0, 1, home_dir);
+                    }
                 }
 
                 if (!filepath.empty()) {
