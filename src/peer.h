@@ -1,28 +1,38 @@
 #ifndef PEER_H
 #define PEER_H
 
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <thread>
 #include <mutex>
 #include <atomic>
+#include <functional>
 #include <netinet/in.h>
 
 class Peer {
 public:
+    using StatusFn = std::function<void(const std::string&)>;
+    using ProgressFn = std::function<void(uint64_t done, uint64_t total)>;
+
     Peer(const std::string& tracker_ip, int tracker_port, int local_port, const std::string& announce_ip = "");
     ~Peer();
 
+    void set_status_callback(StatusFn status);
+
     void start_seeder();
     void stop();
-    void share_file(const std::string& filepath);
+    bool share_file(const std::string& filepath);
     std::vector<std::string> list_files();
-    void download_file(const std::string& filename);
+    bool download_file(const std::string& filename, const std::string& save_path = "",
+                       ProgressFn progress = {});
+    void cancel_download();
 
 private:
+    void emit_status(const std::string& msg) const;
     void seeder_loop();
     void handle_peer_connection(int sock);
-    
+
     // Connects to tracker and returns socket, or -1
     int connect_to_tracker();
 
@@ -30,10 +40,15 @@ private:
     int m_tracker_port;
     int m_local_port;
     std::string m_announce_ip;
-    
+
     int m_seeder_sock;
     std::atomic<bool> m_running;
     std::thread m_seeder_thread;
+
+    mutable std::mutex m_status_mutex;
+    StatusFn m_status;
+    std::atomic<bool> m_cancel{false};
+    std::atomic<int> m_download_sock{-1};
 };
 
 #endif
