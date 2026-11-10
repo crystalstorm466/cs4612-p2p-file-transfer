@@ -50,7 +50,7 @@ private:
     std::vector<std::string> m_shared_files; //guarded by m_shared_mutex
     std::mutex m_shared_mutex;
     std::thread m_heartbeat_thread;
-    std::mutex m_hearbeat_mutex;
+    std::mutex m_heartbeat_mutex;
     std::condition_variable m_heartbeat_cv;
 
 
@@ -62,6 +62,8 @@ private:
     StatusFn m_status;
     std::atomic<bool> m_cancel{false};
     std::atomic<int> m_download_sock{-1};
+    static constexpr std::chrono::seconds kHeartbeatInterval{15};
+
 };
 
 #endif
