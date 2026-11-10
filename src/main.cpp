@@ -20,13 +20,7 @@ void run_tracker(int port) {
 void run_peer(const std::string& t_ip, int t_port, int local_port, const std::string& announce_ip) {
     try {
         Peer peer(t_ip, t_port, local_port, announce_ip);
-        peer.set_status_callback([](const std::string& msg) {
-            std::cout << std::unitbuf << msg << "\n";
-        });
-        if (!peer.start_seeder()) {
-            std::cerr << "[Error] Cannot connect to tracker " << t_ip << ":" << t_port << "\n";
-            return;
-        }
+        peer.start_seeder();
 
         std::string command;
         std::cout << std::unitbuf << "\n=== P2P File Transfer Peer ===\n";
@@ -41,8 +35,7 @@ void run_peer(const std::string& t_ip, int t_port, int local_port, const std::st
            if (!input_c) {
              std::cout << "\n";
              peer.stop();
-             break;
-           }
+           } 
            std::string input(input_c);
            free(input_c);
 
@@ -122,20 +115,7 @@ void run_peer(const std::string& t_ip, int t_port, int local_port, const std::st
                     }
                 }
 
-                peer.download_file(filename, "", [](uint64_t downloaded_size, uint64_t total_size) {
-                    if (total_size == 0) return;
-                    int percent = static_cast<int>((downloaded_size * 100) / total_size);
-                    if (percent > 100) percent = 100;
-                    int bars = percent / 2;
-                    std::cout << "\r[";
-                    for (int i = 0; i < 50; ++i) {
-                        if (i < bars) std::cout << "=";
-                        else if (i == bars) std::cout << ">";
-                        else std::cout << " ";
-                    }
-                    std::cout << "] " << percent << "% (" << downloaded_size << "/"
-                              << total_size << " bytes)" << std::flush;
-                });
+                peer.download_file(filename);
             }
             else if (command == "exit" || command == "quit") {
                 menu = false;

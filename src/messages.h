@@ -9,8 +9,7 @@
 enum class TrackerMsgType : uint8_t {
     REGISTER = 1,
     FIND = 2,
-    LIST = 3,
-    UNREGISTER = 4
+    LIST = 3
 };
 
 struct TrackerReqHeader {

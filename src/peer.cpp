@@ -2,13 +2,11 @@
 #include "messages.h"
 #include "crypto_utils.h"
 
-#include <cstdint>
 #include <iostream>
 #include <fstream>
 #include <filesystem>
 #include <cstring>
 #include <arpa/inet.h>
-#include <mutex>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -40,35 +38,12 @@ Peer::Peer(const std::string& tracker_ip, int tracker_port, int local_port, cons
 
 Peer::~Peer() {
     stop();
-    if (m_seeder_sock >= 0) {
-        close(m_seeder_sock);
-        m_seeder_sock = -1;
-    }
 }
-
-void Peer::set_status_callback(StatusFn status) {
-    std::lock_guard<std::mutex> lock(m_status_mutex);
-    m_status = std::move(status);
-}
-
-void Peer::emit_status(const std::string& msg) const {
-    StatusFn callback;
-    {
-        std::lock_guard<std::mutex> lock(m_status_mutex);
-        callback = m_status;
-    }
-    if (callback) {
-        callback(msg);
-    }
-}
-
 void Peer::stop() {
     // Only run if we are actually running
     if (!m_running) return;
     m_running = false;
-    m_heartbeat_cv.notify_all();
-    if (m_heartbeat_thread.joinable()) m_heartbeat_thread.join();
-    unregister_all();
+
     // 1. Trigger shutdown to stop new connections at the OS level
     shutdown(m_seeder_sock, SHUT_RDWR);
 
@@ -126,20 +101,12 @@ int Peer::connect_to_tracker() {
     return sock;
 }
 
-bool Peer::start_seeder() {
-    int probe = connect_to_tracker();
-    if (probe < 0) {
-        return false;
-    }
-    close(probe);
-
+void Peer::start_seeder() {
     if (listen(m_seeder_sock, 10) < 0) {
         throw std::runtime_error("Peer seeder listen failed");
     }
     m_running = true;
     m_seeder_thread = std::thread(&Peer::seeder_loop, this);
-    m_heartbeat_thread = std::thread(&Peer::heartbeat_loop, this);
-    return true;
 }
 
 void Peer::seeder_loop() {
@@ -187,7 +154,7 @@ void Peer::handle_peer_connection(int sock) {
     if (!crypto->decrypt(req_data, 1)) { close(sock); return; }
 
     std::string filename(reinterpret_cast<char*>(req_data.data()), req_data.size());
-    emit_status("[Seeder] Peer requested file: " + filename);
+    std::cout << std::unitbuf << "\n[Seeder] Peer requested file: " << filename << "\n";
 
     std::ifstream fs(filename, std::ios::binary);
     if (!fs) {
@@ -227,128 +194,42 @@ void Peer::handle_peer_connection(int sock) {
 
     close(sock);
 }
-bool Peer::register_file(const std::string &path, bool announce) {
-    if (!std::filesystem::exists(path)) {
-        emit_status("[Error] File does not exist.");
-        return false;
+
+void Peer::share_file(const std::string& filepath) {
+    if (!std::filesystem::exists(filepath)) {
+        std::cout << std::unitbuf << "[Error] File does not exist.\n";
+        return;
     }
 
     int sock = connect_to_tracker();
     if (sock < 0) {
-        emit_status("[Error] Cannot connect to tracker.");
-        return false;
+        std::cout << std::unitbuf << "[Error] Cannot connect to tracker.\n";
+        return;
     }
 
     TrackerReqHeader header{TrackerMsgType::REGISTER};
+    send_all(sock, &header, sizeof(header));
+
     RegisterFileReq req{};
-    strncpy(req.filename, path.c_str(), sizeof(req.filename) - 1);
-    req.filename[sizeof(req.filename) -1] = '\0';
-    req.filesize = static_cast<uint32_t>(std::filesystem::file_size(path));
-    req.peer_port = static_cast<uint16_t>(m_local_port);
+    strncpy(req.filename, filepath.c_str(), sizeof(req.filename) - 1);
+    req.filesize = std::filesystem::file_size(filepath);
+    req.peer_port = m_local_port;
     if (!m_announce_ip.empty()) {
         strncpy(req.announce_ip, m_announce_ip.c_str(), sizeof(req.announce_ip) - 1);
-        req.announce_ip[sizeof(req.announce_ip) - 1] = '\0';
-    }
-    bool sent = send_all(sock,  &header, sizeof(header) ) &&
-                send_all(sock,  &req, sizeof(req) );
-    close(sock);
-    if (!sent) {
-        if (announce ) emit_status("[Error] failed to register file");
-        return false;
-    }
-    {
-        std::lock_guard<std::mutex> g(m_shared_mutex);
-        if (std::find(m_shared_files.begin(), m_shared_files.end(), path) == m_shared_files.end())
-            m_shared_files.push_back(path);
-
-    }
-    if (announce) emit_status("[Shared] " + path + " is now available on tracker.");
-    return true;
-}
-void Peer::heartbeat_loop() {
-    std::unique_lock<std::mutex> lk(m_heartbeat_mutex);
-    while (m_running.load()) {
-        if (m_heartbeat_cv.wait_for(lk, kHeartbeatInterval,
-                                   [this]{ return !m_running.load(); })) break;
-
-        lk.unlock();
-
-
-        std::vector<std::string> local_files;
-        { std::lock_guard<std::mutex> g(m_shared_mutex); local_files = m_shared_files; }
-        for (const auto& f : local_files ) register_file(f, /*annouce=*/false);
-        lk.lock();
-    }
-}
-
-bool Peer::unregister_file(const std::string& path) {
-    int sock = connect_to_tracker();
-
-    if (sock < 0) {
-        emit_status("[Error] Cannot connect to tracker.");
-        return false;
     }
 
-    TrackerReqHeader header{TrackerMsgType::UNREGISTER};
-
-    RegisterFileReq req{};
-    strncpy(req.filename, path.c_str(),
-            sizeof(req.filename) - 1);
-
-    req.peer_port = static_cast<uint16_t>(m_local_port);
-
-    if (!m_announce_ip.empty()) {
-        strncpy(req.announce_ip, m_announce_ip.c_str(),
-                sizeof(req.announce_ip) - 1);
-    }
-
-    bool sent =
-    send_all(sock, &header, sizeof(header)) &&
     send_all(sock, &req, sizeof(req));
-
     close(sock);
-
-    if (!sent) {
-        emit_status("[Error] Failed to unregister: " + path);
-        return false;
-    }
-
-    {
-        std::lock_guard<std::mutex> lock(m_shared_mutex);
-
-        m_shared_files.erase(
-            std::remove(m_shared_files.begin(),
-                        m_shared_files.end(), path),
-                             m_shared_files.end()
-        );
-    }
-
-    emit_status("[Unshared] " + path);
-    return true;
-}
-
-void Peer::unregister_all() {
-    std::vector<std::string> files;
-
-    {
-        std::lock_guard<std::mutex> lock(m_shared_mutex);
-        files = m_shared_files;
-    }
-
-    for (const auto& file : files) {
-        unregister_file(file);
-    }
-}
-bool Peer::share_file(const std::string& filepath) {
-    return register_file(filepath, true);
+    
+    std::cout << std::unitbuf << "[Shared] " << filepath << " is now available on tracker.\n";
 }
 
 std::vector<std::string> Peer::list_files() {
     std::vector<std::string> files;
     int sock = connect_to_tracker();
     if (sock < 0) {
-        emit_status("[Error] Cannot connect to tracker.");
-        return files;
+         std::cout << std::unitbuf << "[Error] Cannot connect to tracker.\n";
+         return files;
     }
 
     TrackerReqHeader header{TrackerMsgType::LIST};
@@ -359,7 +240,6 @@ std::vector<std::string> Peer::list_files() {
         for (uint32_t i = 0; i < num_files; ++i) {
             FindFileReq rec{};
             if (recv_all(sock, &rec, sizeof(rec))) {
-                rec.filename[sizeof(rec.filename) - 1] = '\0';
                 files.push_back(rec.filename);
             }
         }
@@ -368,70 +248,54 @@ std::vector<std::string> Peer::list_files() {
     return files;
 }
 
-void Peer::cancel_download() {
-    m_cancel = true;
-    int sock = m_download_sock.load();
-    if (sock >= 0) {
-        shutdown(sock, SHUT_RDWR);
-    }
-}
-
-bool Peer::download_file(const std::string& filename, const std::string& save_path,
-                         ProgressFn progress) {
-    m_cancel = false;
-
+void Peer::download_file(const std::string& filename) {
     int tracker_sock = connect_to_tracker();
     if (tracker_sock < 0) {
-        emit_status("[Error] Tracker unreachable.");
-        return false;
+        std::cout << std::unitbuf << "[Error] Tracker unreachable.\n"; return;
     }
 
     TrackerReqHeader header{TrackerMsgType::FIND};
     send_all(tracker_sock, &header, sizeof(header));
-
+    
     FindFileReq req{};
     strncpy(req.filename, filename.c_str(), sizeof(req.filename) - 1);
-    req.filename[sizeof(req.filename) - 1] = '\0';
     send_all(tracker_sock, &req, sizeof(req));
 
     uint32_t num_peers = 0;
     if (!recv_all(tracker_sock, &num_peers, sizeof(num_peers)) || num_peers == 0) {
-        emit_status("[Error] File not found or no peers available.");
+        std::cout << std::unitbuf << "[Error] File not found or no peers available.\n";
         close(tracker_sock);
-        return false;
+        return;
     }
 
     PeerInfo target_peer{};
     recv_all(tracker_sock, &target_peer, sizeof(target_peer));
     close(tracker_sock);
 
-    emit_status("[Info] Downloading from " + std::string(target_peer.ip) + ":" +
-                std::to_string(target_peer.port) + "...");
+    std::cout << std::unitbuf << "[Info] Downloading from " << target_peer.ip << ":" << target_peer.port << "...\n";
 
     struct addrinfo hints{}, *res;
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
 
     if (getaddrinfo(target_peer.ip, std::to_string(target_peer.port).c_str(), &hints, &res) != 0) {
-        emit_status("[Error] Could not resolve peer IP.");
-        return false;
+        std::cout << std::unitbuf << "[Error] Could not resolve peer IP.\n";
+        return;
     }
 
     int sock = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
     if (sock < 0) {
         freeaddrinfo(res);
-        return false;
+        return;
     }
 
     if (connect(sock, res->ai_addr, res->ai_addrlen) < 0) {
-        emit_status("[Error] Could not connect to peer.");
+        std::cout << std::unitbuf << "[Error] Could not connect to peer.\n";
         close(sock);
         freeaddrinfo(res);
-        return false;
+        return;
     }
     freeaddrinfo(res);
-
-    m_download_sock = sock;
 
     auto crypto = std::make_unique<P2PCrypto>();
     auto my_pub = crypto->get_public_key();
@@ -441,89 +305,71 @@ bool Peer::download_file(const std::string& filename, const std::string& save_pa
     send_all(sock, my_pub.data(), my_pub.size());
 
     if (!recv_all(sock, &pheader, sizeof(pheader)) || pheader.type != PeerMsgType::HANDSHAKE) {
-        close(sock);
-        m_download_sock = -1;
-        return false;
+        close(sock); return; 
     }
 
     std::vector<uint8_t> peer_pub(pheader.length);
-    if (!recv_all(sock, peer_pub.data(), pheader.length)) {
-        close(sock);
-        m_download_sock = -1;
-        return false;
-    }
+    if (!recv_all(sock, peer_pub.data(), pheader.length)) { close(sock); return; }
 
     crypto->derive_shared_secret(peer_pub);
-    emit_status("[Info] ECDH Key exchange successful. AES connection established.");
+    std::cout << std::unitbuf << "[Info] ECDH Key exchange successful. AES connection established.\n";
 
     // Send encrypted filename request
     std::vector<uint8_t> enc_filename(filename.begin(), filename.end());
     crypto->encrypt(enc_filename, 1);
-
+    
     uint32_t enc_req_len = enc_filename.size();
     send_all(sock, &enc_req_len, sizeof(enc_req_len));
     send_all(sock, enc_filename.data(), enc_req_len);
 
-    std::string out_filename = save_path.empty()
-        ? "downloaded_" + std::filesystem::path(filename).filename().string()
-        : save_path;
-
+    std::string out_filename = "downloaded_" + std::filesystem::path(filename).filename().string();
     std::ofstream os(out_filename, std::ios::binary);
-    if (!os) {
-        emit_status("[Error] Could not open output file: " + out_filename);
-        close(sock);
-        m_download_sock = -1;
-        return false;
-    }
-
     uint64_t nonce_counter = 2;
+    
     uint64_t total_size = 0;
     uint64_t downloaded_size = 0;
-    bool success = false;
 
     while (true) {
-        if (m_cancel) {
-            break;
-        }
         if (!recv_all(sock, &pheader, sizeof(pheader))) break;
         if (pheader.type == PeerMsgType::FILE_NOT_FOUND) {
-            emit_status("[Error] Peer says file not found.");
-            break;
+             std::cout << std::unitbuf << "[Error] Peer says file not found.\n";
+             break;
         }
         if (pheader.type == PeerMsgType::FILE_SIZE) {
-            if (pheader.length == sizeof(total_size)) {
-                recv_all(sock, &total_size, sizeof(total_size));
-            }
-            continue;
+             if (pheader.length == sizeof(total_size)) {
+                 recv_all(sock, &total_size, sizeof(total_size));
+             }
+             continue;
         }
         if (pheader.type == PeerMsgType::CHUNK_END) {
-            emit_status("[Success] Download complete: " + out_filename);
-            success = true;
-            break;
+             std::cout << std::unitbuf << "\n[Success] Download complete: " << out_filename << "\n";
+             break;
         }
         if (pheader.type == PeerMsgType::CHUNK_DATA) {
-            std::vector<uint8_t> chunk(pheader.length);
-            if (!recv_all(sock, chunk.data(), pheader.length)) break;
+             std::vector<uint8_t> chunk(pheader.length);
+             if (!recv_all(sock, chunk.data(), pheader.length)) break;
 
-            if (!crypto->decrypt(chunk, nonce_counter++)) {
-                emit_status("[Error] Data integrity check failed during transfer!");
-                break;
-            }
-            os.write(reinterpret_cast<char*>(chunk.data()), chunk.size());
-
-            downloaded_size += chunk.size();
-            if (progress) {
-                progress(downloaded_size, total_size);
-            }
+             if (!crypto->decrypt(chunk, nonce_counter++)) {
+                 std::cout << std::unitbuf << "\n[Error] Data integrity check failed during transfer!\n";
+                 break;
+             }
+             os.write(reinterpret_cast<char*>(chunk.data()), chunk.size());
+             
+             downloaded_size += chunk.size();
+             if (total_size > 0) {
+                 int percent = (downloaded_size * 100) / total_size;
+                 if (percent > 100) percent = 100;
+                 int bars = percent / 2;
+                 std::cout << "\r[";
+                 for (int i=0; i<50; ++i) {
+                     if (i < bars) std::cout << "=";
+                     else if (i == bars) std::cout << ">";
+                     else std::cout << " ";
+                 }
+                 std::cout << "] " << percent << "% (" << downloaded_size << "/" << total_size << " bytes)" << std::flush;
+             }
         }
     }
 
     close(sock);
-    m_download_sock = -1;
-
-    if (m_cancel) {
-        emit_status("[Cancelled] Download cancelled.");
-    }
-
-    return success;
 }

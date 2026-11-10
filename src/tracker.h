@@ -2,8 +2,6 @@
 #define TRACKER_H
 
 #include "messages.h"
-#include <chrono>
-#include <atomic>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -22,21 +20,11 @@ private:
 
     int m_port;
     int m_server_sock;
-   // bool m_running;
-    std::atomic<bool> m_running; //read from the accept loop and would be read by the repear/destructor
-    static constexpr std::chrono::seconds kPeerTtl{45};
-    static constexpr std::chrono::seconds kHeartbeat{15};
-
+    bool m_running;
     
     std::mutex m_mutex;
     // Maps filename to a list of PeerInfos
-
-    struct TrackedPeer {
-        ::PeerInfo info;
-        std::chrono::steady_clock::time_point last_seen;
-    };
-    std::unordered_map<std::string, std::vector<TrackedPeer>> m_files;
-
+    std::unordered_map<std::string, std::vector<PeerInfo>> m_files;
 };
 
 #endif
