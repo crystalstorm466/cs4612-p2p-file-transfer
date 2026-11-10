@@ -28,7 +28,15 @@ void PeerWorker::start(const QString& trackerIp, int trackerPort, int localPort,
             emit status(QString::fromStdString(msg));
         });
         m_peerAlive = m_peer.get();
-        m_peer->start_seeder();
+        if (!m_peer->start_seeder()) {
+            m_peerAlive = nullptr;
+            m_peer.reset();
+            m_running = false;
+            emit started(false, QString("Could not connect to tracker %1:%2.")
+                                    .arg(trackerIp)
+                                    .arg(trackerPort));
+            return;
+        }
         m_running = true;
         emit started(true,
                      QString("Connected. Tracker %1:%2, listening on port %3.")

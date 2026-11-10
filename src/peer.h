@@ -21,7 +21,7 @@ public:
 
     void set_status_callback(StatusFn status);
 
-    void start_seeder();
+    bool start_seeder();
     void stop();
     bool share_file(const std::string& filepath);
     std::vector<std::string> list_files();

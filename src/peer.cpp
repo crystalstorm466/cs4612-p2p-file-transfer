@@ -40,6 +40,10 @@ Peer::Peer(const std::string& tracker_ip, int tracker_port, int local_port, cons
 
 Peer::~Peer() {
     stop();
+    if (m_seeder_sock >= 0) {
+        close(m_seeder_sock);
+        m_seeder_sock = -1;
+    }
 }
 
 void Peer::set_status_callback(StatusFn status) {
@@ -122,13 +126,20 @@ int Peer::connect_to_tracker() {
     return sock;
 }
 
-void Peer::start_seeder() {
+bool Peer::start_seeder() {
+    int probe = connect_to_tracker();
+    if (probe < 0) {
+        return false;
+    }
+    close(probe);
+
     if (listen(m_seeder_sock, 10) < 0) {
         throw std::runtime_error("Peer seeder listen failed");
     }
     m_running = true;
     m_seeder_thread = std::thread(&Peer::seeder_loop, this);
     m_heartbeat_thread = std::thread(&Peer::heartbeat_loop, this);
+    return true;
 }
 
 void Peer::seeder_loop() {
@@ -216,43 +227,6 @@ void Peer::handle_peer_connection(int sock) {
 
     close(sock);
 }
-/*
-bool Peer::register_file(const std::string &path, bool announce) {
-    if (!std::filesystem::exists(path)) {
-        emit_status("[Error] File does not exist.");
-        return false;
-    }
-
-    int sock = connect_to_tracker();
-    if (sock < 0) {
-        emit_status("[Error] Cannot connect to tracker.");
-        return false;
-    }
-
-    TrackerReqHeader header{TrackerMsgType::REGISTER};
-    send_all(sock, &header, sizeof(header));
-
-    RegisterFileReq req{};
-    strncpy(req.filename, path.c_str(), sizeof(req.filename) - 1);
-    req.filename[sizeof(req.filename) - 1] = '\0';
-    req.filesize = static_cast<uint32_t>(std::filesystem::file_size(path));
-    req.peer_port = static_cast<uint16_t>(m_local_port);
-    if (!m_announce_ip.empty()) {
-        strncpy(req.announce_ip, m_announce_ip.c_str(), sizeof(req.announce_ip) - 1);
-        req.announce_ip[sizeof(req.announce_ip) - 1] = '\0';
-    }
-
-    send_all(sock, &req, sizeof(req));
-    m_shared_files.push_back(path);
-    close(sock);
-
-    emit_status("[Shared] " + path + " is now available on tracker.");
-    return true;
-}*/
-
-// bool Peer::share_file(const std::string &filepath) {
-//     return register_file(filepath, true );
-// }
 bool Peer::register_file(const std::string &path, bool announce) {
     if (!std::filesystem::exists(path)) {
         emit_status("[Error] File does not exist.");
@@ -272,7 +246,8 @@ bool Peer::register_file(const std::string &path, bool announce) {
     req.filesize = static_cast<uint32_t>(std::filesystem::file_size(path));
     req.peer_port = static_cast<uint16_t>(m_local_port);
     if (!m_announce_ip.empty()) {
-        strncpy(req.announce_ip, m_announce_ip.c_str() , sizeof(req.announce_ip) );
+        strncpy(req.announce_ip, m_announce_ip.c_str(), sizeof(req.announce_ip) - 1);
+        req.announce_ip[sizeof(req.announce_ip) - 1] = '\0';
     }
     bool sent = send_all(sock,  &header, sizeof(header) ) &&
                 send_all(sock,  &req, sizeof(req) );
@@ -364,55 +339,9 @@ void Peer::unregister_all() {
         unregister_file(file);
     }
 }
-// bool Peer::share_file(const std::string& filepath) {
-//     if (!std::filesystem::exists(filepath)) {
-//         emit_status("[Error] File does not exist.");
-//         return false;
-//     }
-//
-//     int sock = connect_to_tracker();
-//     if (sock < 0) {
-//         emit_status("[Error] Cannot connect to tracker.");
-//         return false;
-//     }
-//
-//     TrackerReqHeader header{TrackerMsgType::REGISTER};
-//     send_all(sock, &header, sizeof(header));
-//
-//     RegisterFileReq req{};
-//     strncpy(req.filename, filepath.c_str(), sizeof(req.filename) - 1);
-//     req.filename[sizeof(req.filename) - 1] = '\0';
-//     req.filesize = static_cast<uint32_t>(std::filesystem::file_size(filepath));
-//     req.peer_port = static_cast<uint16_t>(m_local_port);
-//     if (!m_announce_ip.empty()) {
-//         strncpy(req.announce_ip, m_announce_ip.c_str(), sizeof(req.announce_ip) - 1);
-//         req.announce_ip[sizeof(req.announce_ip) - 1] = '\0';
-//     }
-//
-//     // send_all(sock, &req, sizeof(req));
-//     // m_shared_files.push_back(filepath);
-//     //
-//     // close(sock);
-//     //
-//     // return true;
-//
-//     bool sent = send_all(sock, &req , sizeof(req) );
-//     close(sock);
-//     if (!sent) {
-//         emit_status("[Error] Failed to register file.");
-//         return false;
-//     }
-//     //remember file so we can unregister it later
-//     std::lock_guard<std::mutex> lock(m_shared_mutex);
-//
-//     if (std::find(m_shared_files.begin(),
-//                   m_shared_files.end(),
-//                   filepath) == m_shared_files.end()) {
-//                       m_shared_files.push_back(filepath);
-//                 }
-//     emit_status("[Shared] " + filepath + " is now available on tracker.");
-//     return register_file(filepath,true );
-// }
+bool Peer::share_file(const std::string& filepath) {
+    return register_file(filepath, true);
+}
 
 std::vector<std::string> Peer::list_files() {
     std::vector<std::string> files;

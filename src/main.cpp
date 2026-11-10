@@ -23,7 +23,10 @@ void run_peer(const std::string& t_ip, int t_port, int local_port, const std::st
         peer.set_status_callback([](const std::string& msg) {
             std::cout << std::unitbuf << msg << "\n";
         });
-        peer.start_seeder();
+        if (!peer.start_seeder()) {
+            std::cerr << "[Error] Cannot connect to tracker " << t_ip << ":" << t_port << "\n";
+            return;
+        }
 
         std::string command;
         std::cout << std::unitbuf << "\n=== P2P File Transfer Peer ===\n";
