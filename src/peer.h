@@ -1,6 +1,7 @@
 #ifndef PEER_H
 #define PEER_H
 
+#include <condition_variable>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -28,11 +29,16 @@ public:
                        ProgressFn progress = {});
     void cancel_download();
 
+    bool unregister_file(const std::string& path);
+    void unregister_all();
+    void heartbeat_loop();
+
 private:
     void emit_status(const std::string& msg) const;
     void seeder_loop();
     void handle_peer_connection(int sock);
 
+    bool register_file(const std::string& path, bool announce);
     // Connects to tracker and returns socket, or -1
     int connect_to_tracker();
 
@@ -40,6 +46,13 @@ private:
     int m_tracker_port;
     int m_local_port;
     std::string m_announce_ip;
+
+    std::vector<std::string> m_shared_files; //guarded by m_shared_mutex
+    std::mutex m_shared_mutex;
+    std::thread m_heartbeat_thread;
+    std::mutex m_hearbeat_mutex;
+    std::condition_variable m_heartbeat_cv;
+
 
     int m_seeder_sock;
     std::atomic<bool> m_running;

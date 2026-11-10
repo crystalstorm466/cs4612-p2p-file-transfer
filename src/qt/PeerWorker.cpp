@@ -99,6 +99,7 @@ void PeerWorker::stop() {
 
     m_peer->set_status_callback({});
     m_peer->stop();
+    m_peer->unregister_all();
     m_peerAlive = nullptr;
     m_peer.reset();
     m_running = false;

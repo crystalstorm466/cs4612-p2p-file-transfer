@@ -60,7 +60,7 @@ void Peer::stop() {
     // Only run if we are actually running
     if (!m_running) return;
     m_running = false;
-
+    unregister_all();
     // 1. Trigger shutdown to stop new connections at the OS level
     shutdown(m_seeder_sock, SHUT_RDWR);
 
@@ -212,6 +212,69 @@ void Peer::handle_peer_connection(int sock) {
     close(sock);
 }
 
+bool Peer::register_file(const std::string &path, bool announce) {
+    if (!std::filesystem::exists(path)) {
+        emit_status("[Error] File does not exist.");
+        return false;
+    }
+
+    int sock = connect_to_tracker();
+    if (sock < 0) {
+        emit_status("[Error] Cannot connect to tracker.");
+        return false;
+    }
+
+    TrackerReqHeader header{TrackerMsgType::REGISTER};
+    send_all(sock, &header, sizeof(header));
+
+    RegisterFileReq req{};
+    strncpy(req.filename, path.c_str(), sizeof(req.filename) - 1);
+    req.filename[sizeof(req.filename) - 1] = '\0';
+    req.filesize = static_cast<uint32_t>(std::filesystem::file_size(path));
+    req.peer_port = static_cast<uint16_t>(m_local_port);
+    if (!m_announce_ip.empty()) {
+        strncpy(req.announce_ip, m_announce_ip.c_str(), sizeof(req.announce_ip) - 1);
+        req.announce_ip[sizeof(req.announce_ip) - 1] = '\0';
+    }
+
+    send_all(sock, &req, sizeof(req));
+    close(sock);
+
+    emit_status("[Shared] " + path + " is now available on tracker.");
+    return true;
+}
+
+bool Peer::unregister_file(const std::string& path) {
+    if (!std::filesystem::exists(path)) {
+        emit_status("[Error] File does not exist.");
+        return false;
+    }
+
+    int sock = connect_to_tracker();
+    if (sock < 0) {
+        emit_status("[Error] Cannot connect to tracker.");
+        return false;
+    }
+
+    TrackerReqHeader header{TrackerMsgType::UNREGISTER};
+    send_all(sock, &header , sizeof(header));
+
+    RegisterFileReq req{};
+    strncpy(req.filename, path.c_str(), sizeof(req.filename) -1 );
+    req.peer_port = static_cast<uint16_t>(m_local_port);
+    if (!m_announce_ip.empty()) {
+        strncpy(req.announce_ip, m_announce_ip.c_str() , sizeof(req.announce_ip) -1 );
+        req.announce_ip[sizeof(req.announce_ip) -1] = '\0';
+    }
+    send_all(sock, &req,  sizeof(req));
+    close(sock);
+}
+
+void Peer::unregister_all() {
+    for (int i = 0; i < m_shared_files.size(); i++) {
+        unregister_file(m_shared_files.at(i));
+    }
+}
 bool Peer::share_file(const std::string& filepath) {
     if (!std::filesystem::exists(filepath)) {
         emit_status("[Error] File does not exist.");

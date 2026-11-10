@@ -1,7 +1,9 @@
 #include "tracker.h"
+#include "messages.h"
 #include <iostream>
 #include <cstring>
 #include <arpa/inet.h>
+#include <sys/socket.h>
 #include <thread>
 #include <algorithm>
 
@@ -23,6 +25,13 @@ Tracker::Tracker(int port) : m_port(port), m_running(false) {
         throw std::runtime_error("Tracker bind failed");
     }
 }
+
+
+struct TrackedPeer {
+    PeerInfo info;
+    std::chrono::steady_clock::time_point last_seen;
+
+};
 
 Tracker::~Tracker() {
     m_running = false;
@@ -117,6 +126,37 @@ void Tracker::handle_client(int client_sock, sockaddr_in client_addr) {
                 send_all(client_sock, &file_rec, sizeof(file_rec));
             }
             std::cout << std::unitbuf << "[Tracker] List request served\n";
+        } else if (header.type == TrackerMsgType::UNREGISTER) {
+            RegisterFileReq req;
+            if (recv_all(client_sock, &req, sizeof(req))) {
+                req.filename[sizeof(req.filename) - 1] = '\0'; //dont trust wire input
+                std::lock_guard<std::mutex> lock(m_mutex);
+                std::string fname(req.filename);
+
+                char peer_ip[64];
+                if (strlen(req.announce_ip) > 0) {
+                    strncpy(peer_ip, req.announce_ip, sizeof(peer_ip) - 1);
+                } else {
+                    inet_ntop(AF_INET, &client_addr.sin_addr, peer_ip, sizeof(peer_ip) - 1);
+                }
+                peer_ip[sizeof(peer_ip) - 1] = '\0';
+
+                auto it = m_files.find(fname);
+                if (it != m_files.end()) {
+                    auto& peers = it->second;
+                    peers.erase(
+                        std::remove_if(peers.begin(), peers.end(),
+                                       [&](const PeerInfo& p) {
+                                           return p.port == req.peer_port && strcmp(p.ip, peer_ip) == 0;
+                                       }),
+                                peers.end()
+                    );
+                                if (peers.empty()) {
+                                    m_files.erase(it); /// removes from list
+                                }
+                                std::cout << "[Tracker] Unreistered " << fname << " from " << peer_ip << ":" << req.peer_port << "\n";
+                }
+            }
         }
     }
     close(client_sock);

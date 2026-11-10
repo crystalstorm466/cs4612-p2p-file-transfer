@@ -20,7 +20,10 @@ private:
 
     int m_port;
     int m_server_sock;
-    bool m_running;
+   // bool m_running;
+    std::atomic<bool> m_running; //read from the accept loop and would be read by the repear/destructor
+
+
     
     std::mutex m_mutex;
     // Maps filename to a list of PeerInfos

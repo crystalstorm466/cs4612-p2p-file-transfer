@@ -303,6 +303,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     }
 
     if (m_thread && m_thread->isRunning()) {
+
         QMetaObject::invokeMethod(m_worker, "stop", Qt::BlockingQueuedConnection);
         m_thread->quit();
         m_thread->wait(5000);
