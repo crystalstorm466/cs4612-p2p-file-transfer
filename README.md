@@ -25,6 +25,10 @@ Currently only tested on Ubuntu 24 and Arch Linux. MacOS might work.
     
     Ubuntu Linux: sudo apt install libbotan-2-dev pkg-config
 
+    Qt 6 Widgets (optional, for the GUI client):
+        Ubuntu: sudo apt install qt6-base-dev
+        Arch:   sudo pacman -S qt6-base
+
 ```
 
 ### Compilation
@@ -44,6 +48,8 @@ Currently only tested on Ubuntu 24 and Arch Linux. MacOS might work.
 
 Linux and MacOS: `./build/p2p_transfer`
 
+Qt GUI client: `./build/p2p_gui`
+
 
 ## Runtime 
 
@@ -51,8 +57,14 @@ Linux and MacOS: `./build/p2p_transfer`
 Relay server:
 ``` ./build/p2p_transfer tracker <port> ```
 
-Client:
+Client (CLI):
 
-``` ./build/p2p_transfer client <tracker ip> <tracker port> <peer port> ```
+``` ./build/p2p_transfer peer <tracker ip> <tracker port> <peer port> [announce ip] ```
+
+Client (GUI):
+
+``` ./build/p2p_gui ```
+
+In the GUI, fill in the tracker IP/port and local seeder port, click **Start**, then use **Share**, **Refresh**, and **Download selected**.
 
 
