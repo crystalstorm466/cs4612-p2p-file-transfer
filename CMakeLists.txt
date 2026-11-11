@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(BOTAN REQUIRED botan-2)
+pkg_check_modules(BOTAN REQUIRED botan-3)
 
 find_package(Threads REQUIRED)
 
