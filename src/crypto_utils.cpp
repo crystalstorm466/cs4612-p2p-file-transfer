@@ -2,14 +2,19 @@
 #include <botan/hex.h>
 #include <fstream>
 #include <iostream>
+#include <span>
+// P2PCrypto::P2PCrypto() : m_priv_key(Botan::system_rng()) {
+//   m_enc = Botan::Cipher_Mode::create("ChaCha20Poly1305",
+//                                      Botan::ENCRYPTION);
+//   m_dec = Botan::Cipher_Mode::create("ChaCha20Poly1305",
+//                                      Botan::DECRYPTION);
+// }
+
 
 P2PCrypto::P2PCrypto() : m_priv_key(Botan::system_rng()) {
-  m_enc = Botan::Cipher_Mode::create("ChaCha20Poly1305",
-                                     Botan::ENCRYPTION);
-  m_dec = Botan::Cipher_Mode::create("ChaCha20Poly1305",
-                                     Botan::DECRYPTION);
+  m_enc = Botan::Cipher_Mode::create("AES-256/GCM", Botan::Cipher_Dir::Encryption);
+  m_dec = Botan::Cipher_Mode::create("AES-256/GCM", Botan::Cipher_Dir::Decryption);
 }
-
 P2PCrypto::~P2PCrypto() {}
 
 std::vector<uint8_t> P2PCrypto::get_public_key() const {
@@ -27,9 +32,12 @@ void P2PCrypto::derive_shared_secret(const std::vector<uint8_t> &peer_pub) {
   std::vector<uint8_t> salt(salt_str.begin(), salt_str.end());
 
   // Botan 2 KDF derive_key returns the key directly rather than taking an output vector reference
-  m_session_key = kdf->derive_key(32, 
-                                  shared_secret.data(), shared_secret.size(), 
-                                  salt.data(), salt.size());
+  m_session_key.resize(32);
+  m_session_key = kdf->derive_key(32,
+                                  std::span(shared_secret),
+                                  std::span(salt),
+                                  {}
+                                  );
 
   m_enc->set_key(m_session_key);
   m_dec->set_key(m_session_key);
