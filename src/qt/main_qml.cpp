@@ -14,6 +14,8 @@ int main(int argc, char* argv[]) {
 
     engine.load(QUrl(QStringLiteral(
         "qrc:/qt/qml/net/cardinalsystem/p2pfiletransfer/Main.qml")));
+
+
     if (engine.rootObjects().isEmpty())
         return 1;
 

@@ -80,4 +80,27 @@ ApplicationWindow {
 
         Item { Layout.fillHeight: true }
     }
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 24
+        spacing: 16
+
+        Label {
+            id: filesBox
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: files
+        }
+
+        Button {
+            text: "Share"
+            onClicked: peerWorker.share(path)
+        }
+        Button {
+            text: "Refresh"
+            onClicked: peerWorker.refresh()
+        }
+
+    }
 }
