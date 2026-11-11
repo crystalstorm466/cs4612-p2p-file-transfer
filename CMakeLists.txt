@@ -1,40 +1,86 @@
-cmake_minimum_required(VERSION 3.16)
-project(p2p_file_transfer CXX)
+cmake_minimum_required(VERSION 3.21)
+project(p2p_file_transfer LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
 
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(BOTAN REQUIRED botan-2)
+option(P2P_ANDROID_UI_PREVIEW "Build GUI without peer networking" OFF)
 
-find_package(Threads REQUIRED)
+if(ANDROID)
+    set(P2P_ANDROID_UI_PREVIEW ON)
+endif()
 
-# Shared client/core code used by both the CLI and the Qt GUI.
-add_library(p2p_core
-    src/peer.cpp
-    src/crypto_utils.cpp
-)
-target_include_directories(p2p_core PUBLIC src ${BOTAN_INCLUDE_DIRS})
-target_link_directories(p2p_core PUBLIC ${BOTAN_LIBRARY_DIRS})
-target_link_libraries(p2p_core PUBLIC ${BOTAN_LIBRARIES} Threads::Threads)
+# Desktop/networking dependencies and CLI.
+if(NOT P2P_ANDROID_UI_PREVIEW)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(BOTAN REQUIRED IMPORTED_TARGET botan-2)
+    find_package(Threads REQUIRED)
 
-# Command-line tracker + peer REPL, unchanged in behavior.
-add_executable(p2p_transfer
-    src/main.cpp
-    src/tracker.cpp
-)
-target_link_libraries(p2p_transfer PRIVATE p2p_core readline)
-
-# Optional Qt 6 Widgets GUI client.
-find_package(Qt6 COMPONENTS Widgets QUIET)
-if(Qt6_FOUND)
-    set(CMAKE_AUTOMOC ON)
-    add_executable(p2p_gui
-        src/qt/main_gui.cpp
-        src/qt/MainWindow.cpp
-        src/qt/PeerWorker.cpp
+    add_library(p2p_core
+        src/peer.cpp
+        src/crypto_utils.cpp
     )
-    target_link_libraries(p2p_gui PRIVATE p2p_core Qt6::Widgets)
+    target_include_directories(p2p_core PUBLIC src)
+    target_link_libraries(p2p_core PUBLIC PkgConfig::BOTAN Threads::Threads)
+
+    add_executable(p2p_transfer
+        src/main.cpp
+        src/tracker.cpp
+    )
+    target_link_libraries(p2p_transfer PRIVATE p2p_core readline)
+endif()
+
+if(ANDROID)
+    find_package(Qt6 REQUIRED COMPONENTS Quick Qml QuickControls2)
+
+    qt_add_executable(p2p_gui
+        src/qt/main_qml.cpp
+        src/qt/PeerWorker.h
+        src/qt/PeerWorkerPreview.cpp
+    )
+
+    qt_add_qml_module(p2p_gui
+        URI net.cardinalsystem.p2pfiletransfer
+        VERSION 1.0
+        QML_FILES src/qt/qml/Main.qml
+    )
+
+    target_compile_definitions(p2p_gui PRIVATE P2P_ANDROID_UI_PREVIEW=1)
+    target_include_directories(p2p_gui PRIVATE src)
+    target_link_libraries(p2p_gui PRIVATE Qt6::Quick Qt6::QuickControls2)
+
+    set_target_properties(p2p_gui PROPERTIES
+        QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android"
+        QT_ANDROID_PACKAGE_NAME "net.cardinalsystem.p2pfiletransfer"
+    )
 else()
-    message(STATUS "Qt6 Widgets not found; skipping p2p_gui target")
+    find_package(Qt6 COMPONENTS Widgets QUIET)
+
+    if(Qt6_FOUND)
+        if(P2P_ANDROID_UI_PREVIEW)
+            set(P2P_GUI_WORKER src/qt/PeerWorkerPreview.cpp)
+        else()
+            set(P2P_GUI_WORKER src/qt/PeerWorker.cpp)
+        endif()
+
+        qt_add_executable(p2p_gui
+            src/qt/main_gui.cpp
+            src/qt/MainWindow.cpp
+            src/qt/MainWindow.h
+            src/qt/PeerWorker.h
+            ${P2P_GUI_WORKER}
+        )
+
+        target_include_directories(p2p_gui PRIVATE src)
+        target_link_libraries(p2p_gui PRIVATE Qt6::Widgets)
+
+        if(P2P_ANDROID_UI_PREVIEW)
+            target_compile_definitions(p2p_gui PRIVATE P2P_ANDROID_UI_PREVIEW=1)
+        else()
+            target_link_libraries(p2p_gui PRIVATE p2p_core)
+        endif()
+    else()
+        message(STATUS "Qt6 Widgets not found; skipping p2p_gui target")
+    endif()
 endif()

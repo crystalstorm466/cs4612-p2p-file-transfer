@@ -45,3 +45,8 @@ compile_commands.json
 CTestTestfile.cmake
 _deps
 build/
+.idea/	
+.qt/
+build-android/
+p2p-crash.log
+.idea

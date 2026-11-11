@@ -22,7 +22,6 @@
 #include <QTime>
 #include <QVBoxLayout>
 #include <QWidget>
-#include <qt6/QtCore/qobjectdefs.h>
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     buildUi();
