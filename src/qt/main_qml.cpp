@@ -3,6 +3,7 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QUrl>
 
 int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
@@ -11,7 +12,8 @@ int main(int argc, char* argv[]) {
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("peerWorker", &worker);
 
-    engine.loadFromModule("net.cardinalsystem.p2pfiletransfer", "Main");
+    engine.load(QUrl(QStringLiteral(
+        "qrc:/qt/qml/net/cardinalsystem/p2pfiletransfer/Main.qml")));
     if (engine.rootObjects().isEmpty())
         return 1;
 

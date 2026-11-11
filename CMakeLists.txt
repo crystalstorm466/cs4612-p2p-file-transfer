@@ -45,6 +45,7 @@ if(ANDROID)
     qt_add_qml_module(p2p_gui
         URI net.cardinalsystem.p2pfiletransfer
         VERSION 1.0
+        RESOURCE_PREFIX /qt/qml
         QML_FILES
             src/qt/qml/Main.qml
     )
