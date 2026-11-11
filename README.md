@@ -11,19 +11,17 @@ Currently only tested on Ubuntu 24 and Arch Linux. MacOS might work.
 
 
 ```
-    Arch Linux: Compilation needed
-        git clone https://aur.archlinux.org/botan2.git
-        cd botan2
-        makepkg -si
+    Arch Linux:
+     sudo pacman -S botan
 
     Fedora Linux: 
-        sudo dnf install cmake pkg-config botan2-devel
+        sudo dnf install cmake pkg-config botan3
     
     MacOS: 
         brew install cmake pkg-config readline
-        brew install botan@2
+        brew install botan
     
-    Ubuntu Linux: sudo apt install libbotan-2-dev pkg-config
+    Ubuntu Linux: sudo apt install botan pkg-config
 
     Qt 6 Widgets (optional, for the GUI client):
         Ubuntu: sudo apt install qt6-base-dev
