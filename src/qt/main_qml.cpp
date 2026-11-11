@@ -1,4 +1,4 @@
-#include "PeerWorker.h"
+#include "PeerController.h"
 
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -8,14 +8,12 @@
 int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
 
-    PeerWorker worker;
+    PeerController peerController;
     QQmlApplicationEngine engine;
-    engine.rootContext()->setContextProperty("peerWorker", &worker);
+    engine.rootContext()->setContextProperty("peerWorker", &peerController);
 
     engine.load(QUrl(QStringLiteral(
         "qrc:/qt/qml/net/cardinalsystem/p2pfiletransfer/Main.qml")));
-
-
     if (engine.rootObjects().isEmpty())
         return 1;
 

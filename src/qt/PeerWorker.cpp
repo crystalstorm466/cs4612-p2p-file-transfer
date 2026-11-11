@@ -1,6 +1,6 @@
 #include "PeerWorker.h"
 #include "peer.h"
-
+#include <QDebug>
 #include <exception>
 
 PeerWorker::PeerWorker(QObject* parent) : QObject(parent) {}
