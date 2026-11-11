@@ -89,13 +89,14 @@ Configure, build and Install
 ```
 rm -rf build-android
 
-"$QT_ANDROID_ROOT/bin/qt-cmake" \
-  -DP2P_ANDROID_UI_PREVIEW=ON \
+export QT_ANDROID_ROOT="$HOME/Qt/6.12.0/android_arm64_v8a"
+
+"$QT_ANDROID_ROOT/bin/qt-cmake" -S . -B build-android -GNinja \
+  -DBOTAN_ANDROID_ROOT="$BOTAN_ANDROID_ROOT" \
   -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
   -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
   -DANDROID_ABI=arm64-v8a \
-  -DANDROID_PLATFORM=android-28 \
-  -S . -B build-android -GNinja
+  -DANDROID_PLATFORM=android-28
 
 cmake --build build-android --target apk -j"$(nproc)"
 
