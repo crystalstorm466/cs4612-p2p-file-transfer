@@ -11,26 +11,41 @@ if(ANDROID)
     set(P2P_ANDROID_UI_PREVIEW ON)
 endif()
 
-# Desktop/networking dependencies and CLI.
-if(NOT P2P_ANDROID_UI_PREVIEW)
-    find_package(PkgConfig REQUIRED)
-    pkg_check_modules(BOTAN REQUIRED IMPORTED_TARGET botan-3)
-    find_package(Threads REQUIRED)
+# 1. Configure Botan target based on target platform (Android vs Desktop)
+if(ANDROID)
+   set(BOTAN3_INCLUDE_DIR "${BOTAN_ANDROID_ROOT}/include/botan-3")
+set(BOTAN3_LIBRARY "${BOTAN_ANDROID_ROOT}/lib/libbotan-3.a")
 
-    add_library(p2p_core
-        src/peer.cpp
-        src/crypto_utils.cpp
-    )
-    target_include_directories(p2p_core PUBLIC src)
-    target_link_libraries(p2p_core PUBLIC PkgConfig::BOTAN Threads::Threads)
-
-    add_executable(p2p_transfer
-        src/main.cpp
-        src/tracker.cpp
-    )
-    target_link_libraries(p2p_transfer PRIVATE p2p_core readline)
+if(NOT EXISTS "${BOTAN3_INCLUDE_DIR}/botan/build.h"
+   OR NOT EXISTS "${BOTAN3_LIBRARY}")
+    message(FATAL_ERROR
+        "Botan 3 not found under BOTAN_ANDROID_ROOT=${BOTAN_ANDROID_ROOT}")
 endif()
 
+add_library(Botan3::Botan STATIC IMPORTED GLOBAL)
+set_target_properties(Botan3::Botan PROPERTIES
+    IMPORTED_LOCATION "${BOTAN3_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${BOTAN3_INCLUDE_DIR}"
+)
+    set(P2P_BOTAN_TARGET Botan3::Botan)
+
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(BOTAN REQUIRED IMPORTED_TARGET botan-3)
+    set(P2P_BOTAN_TARGET PkgConfig::BOTAN)
+endif()
+
+# 2. Build core library shared across targets
+find_package(Threads REQUIRED)
+
+add_library(p2p_core
+    src/peer.cpp
+    src/crypto_utils.cpp
+)
+target_include_directories(p2p_core PUBLIC src)
+target_link_libraries(p2p_core PUBLIC ${P2P_BOTAN_TARGET} Threads::Threads)
+
+# 3. Platform-specific targets (Android vs Desktop)
 if(ANDROID)
     find_package(Qt6 REQUIRED COMPONENTS Quick Qml QuickControls2)
 
@@ -39,9 +54,11 @@ if(ANDROID)
         src/qt/PeerWorker.h
         src/qt/PeerWorkerPreview.cpp
     )
- set_source_files_properties(src/qt/qml/Main.qml
+
+    set_source_files_properties(src/qt/qml/Main.qml
         PROPERTIES QT_RESOURCE_ALIAS Main.qml
     )
+
     qt_add_qml_module(p2p_gui
         URI net.cardinalsystem.p2pfiletransfer
         VERSION 1.0
@@ -52,15 +69,24 @@ if(ANDROID)
 
     target_compile_definitions(p2p_gui PRIVATE P2P_ANDROID_UI_PREVIEW=1)
     target_include_directories(p2p_gui PRIVATE src)
-    target_link_libraries(p2p_gui PRIVATE Qt6::Quick Qt6::QuickControls2)
+    target_link_libraries(p2p_gui PRIVATE Qt6::Quick Qt6::QuickControls2 p2p_core)
 
     set_target_properties(p2p_gui PROPERTIES
         QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android"
         QT_ANDROID_PACKAGE_NAME "net.cardinalsystem.p2pfiletransfer"
     )
 else()
-    find_package(Qt6 COMPONENTS Widgets QUIET)
+    # Desktop CLI target
+    if(NOT P2P_ANDROID_UI_PREVIEW)
+        add_executable(p2p_transfer
+            src/main.cpp
+            src/tracker.cpp
+        )
+        target_link_libraries(p2p_transfer PRIVATE p2p_core readline)
+    endif()
 
+    # Desktop Widgets GUI target (optional)
+    find_package(Qt6 COMPONENTS Widgets QUIET)
     if(Qt6_FOUND)
         if(P2P_ANDROID_UI_PREVIEW)
             set(P2P_GUI_WORKER src/qt/PeerWorkerPreview.cpp)

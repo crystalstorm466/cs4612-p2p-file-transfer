@@ -50,3 +50,4 @@ build/
 build-android/
 p2p-crash.log
 .idea
+Botan-3.14.1/
