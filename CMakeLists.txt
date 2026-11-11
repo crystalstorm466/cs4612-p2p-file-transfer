@@ -14,7 +14,7 @@ endif()
 # Desktop/networking dependencies and CLI.
 if(NOT P2P_ANDROID_UI_PREVIEW)
     find_package(PkgConfig REQUIRED)
-    pkg_check_modules(BOTAN REQUIRED IMPORTED_TARGET botan-2)
+    pkg_check_modules(BOTAN REQUIRED IMPORTED_TARGET botan-3)
     find_package(Threads REQUIRED)
 
     add_library(p2p_core
