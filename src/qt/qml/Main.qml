@@ -14,13 +14,15 @@ ApplicationWindow {
     property bool connecting: false
     property var sharedFiles: []
 
-    // Material 3 Expressive Color System
     Material.theme: Material.System
-    Material.primary: "#6750A4"
-    Material.accent: "#D0BCFF"
+
+    SystemPalette {
+        id: sysPalette
+        colorGroup: SystemPalette.Active
+    }
 
     background: Rectangle {
-        color: Material.theme === Material.Dark ? "#141218" : "#FEF7FF"
+        color: sysPalette.window
     }
 
     ScrollView {
@@ -45,7 +47,7 @@ ApplicationWindow {
                     text: "P2P Connect"
                     font.pixelSize: 32
                     font.weight: Font.Bold
-                    color: Material.theme === Material.Dark ? "#EADDFF" : "#21005D"
+                    color: sysPalette.text
                 }
 
                 Label {
@@ -53,7 +55,7 @@ ApplicationWindow {
                     wrapMode: Text.Wrap
                     text: "Enter your desktop tracker's LAN IP address to begin sharing. Avoid 127.0.0.1 on mobile devices."
                     font.pixelSize: 14
-                    color: Material.theme === Material.Dark ? "#CAC4D0" : "#49454F"
+                    color: sysPalette.windowText
                 }
             }
 
@@ -61,8 +63,10 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: configLayout.implicitHeight + 32
-                color: Material.theme === Material.Dark ? "#211F26" : "#F3EDF7"
+                color: sysPalette.base
                 radius: 16
+                border.color: sysPalette.mid
+                border.width: 1
 
                 ColumnLayout {
                     id: configLayout
@@ -145,12 +149,17 @@ ApplicationWindow {
                 }
             }
 
-            // Status Banner
+            // Status Banner (with safe contrast calculation)
             Rectangle {
+                id: statusCard
                 Layout.fillWidth: true
                 Layout.preferredHeight: statusLayout.implicitHeight + 24
-                color: window.connected ? (Material.theme === Material.Dark ? "#00513B" : "#E8F5E9") : (Material.theme === Material.Dark ? "#4A4458" : "#ECE6F0")
+
+                // Dynamically pick contrasting background/foreground based on connection state and system palette
+                color: window.connected ? sysPalette.highlight : sysPalette.alternateBase
                 radius: 12
+                border.color: sysPalette.mid
+                border.width: 1
 
                 RowLayout {
                     id: statusLayout
@@ -165,7 +174,13 @@ ApplicationWindow {
                         text: "Not connected"
                         font.pixelSize: 13
                         font.weight: Font.Medium
-                        color: window.connected ? (Material.theme === Material.Dark ? "#A6F4C5" : "#1B5E20") : (Material.theme === Material.Dark ? "#E6E1E5" : "#1D1B20")
+
+                        // Automatically switches text to dark if background color is light, and white if dark
+                        color: {
+                            const bg = statusCard.color;
+                            const luminance = (0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b);
+                            return luminance > 0.5 ? "#1D1B20" : "#F7F2FA";
+                        }
                     }
                 }
             }
@@ -201,7 +216,7 @@ ApplicationWindow {
                 text: "Announced Files"
                 font.pixelSize: 18
                 font.weight: Font.Bold
-                color: Material.theme === Material.Dark ? "#EADDFF" : "#21005D"
+                color: sysPalette.text
                 Layout.topMargin: 8
             }
 
@@ -209,9 +224,9 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 200
-                color: Material.theme === Material.Dark ? "#1D1B20" : "#F7F2FA"
+                color: sysPalette.base
                 radius: 16
-                border.color: Material.theme === Material.Dark ? "#49454F" : "#CAC4D0"
+                border.color: sysPalette.mid
                 border.width: 1
 
                 ListView {
@@ -228,7 +243,7 @@ ApplicationWindow {
                             text: modelData
                             elide: Text.ElideRight
                             font.pixelSize: 14
-                            color: Material.theme === Material.Dark ? "#E6E1E5" : "#1D1B20"
+                            color: sysPalette.text
                             verticalAlignment: Text.AlignVCenter
                         }
                     }
