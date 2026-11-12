@@ -2,7 +2,11 @@
 #include "peer.h"
 #include <QDebug>
 #include <exception>
-
+#if defined (Q_OS_ANDROID) && !defined(P2P_ANDROID_UI_PREVIEW)
+#include "AndroidDocumentSource.h"
+#endif
+#include <QtGlobal>
+#include <utility>
 
 PeerWorker::PeerWorker(QObject* parent) : QObject(parent) {}
 
@@ -60,10 +64,26 @@ void PeerWorker::share(const QString& path) {
     }
 
     emit busyChanged(true);
-    const bool ok = m_peer->share_file(path.toStdString());
+//    const bool ok = m_peer->share_file(path.toStdString());
+    bool ok = false;
+#if defined(Q_OS_ANDROID) && !defined (P2P_ANDROID_UI_PREVIEW)
+    QString sourceError;
+    auto source = createAndroidDocumentSource(path, &sourceError);
+    if (source) {
+         ok = m_peer->share_file(std::move(source));
+    } else {
+        emit error("could not share file: " + sourceError);
+    }
+#else
+    ok = m_peer->share_file(path.toStdString());
+#endif
+
     emit busyChanged(false);
 
     if (!ok) {
+#if !defined(Q_OS_ANDROID) || defined(P2P_ANDROID_UI_PREVIEW)
+        emit error("Could not share file: " + path);
+#endif
         emit error("Could not share file: " + path);
     }
 }

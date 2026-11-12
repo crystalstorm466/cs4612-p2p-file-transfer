@@ -10,7 +10,7 @@ int main(int argc, char* argv[]) {
 
     PeerController peerController;
     QQmlApplicationEngine engine;
-    engine.rootContext()->setContextProperty("peerWorker", &peerController);
+    engine.rootContext()->setContextProperty("peerController", &peerController);
 
     engine.load(QUrl(QStringLiteral(
         "qrc:/qt/qml/net/cardinalsystem/p2pfiletransfer/Main.qml")));

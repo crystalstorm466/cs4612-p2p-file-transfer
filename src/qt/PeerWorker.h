@@ -1,4 +1,4 @@
-#ifndef PEERWORKER_H
+    #ifndef PEERWORKER_H
 #define PEERWORKER_H
 
 #include <QObject>

@@ -8,11 +8,51 @@
 #include <filesystem>
 #include <cstring>
 #include <arpa/inet.h>
+#include <memory>
 #include <mutex>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <netdb.h>
+#include <algorithm>
+#include <utility>
+
+namespace {
+    class FilesystemFileReader final : public PeerFileReader {
+        public:
+            explicit FilesystemFileReader(const std::string &path) : m_file (path, std::ios::binary) {}
+                bool is_open() const { return m_file.is_open(); }
+
+                std::ptrdiff_t read(std::uint8_t *buffer, std::size_t capacity) override {
+                    m_file.read(reinterpret_cast<char *>(buffer), static_cast<std::streamsize>(capacity));
+                     auto count = m_file.gcount();
+                    if (count == 0 && m_file.bad()) return -1;
+                    return static_cast<std::ptrdiff_t>(count);
+                }
+        private:
+            std::ifstream m_file;
+    };
+
+    class FilesystemFileSource final : public PeerFileSource {
+    public:
+        explicit FilesystemFileSource(std::string path)
+        : m_path(std::move(path)), m_size(std::filesystem::file_size(m_path)) {}
+
+        const std::string &key() const override { return m_path; }
+        uint64_t size() const override { return m_size; }
+
+        std::unique_ptr<PeerFileReader> open() const override {
+            auto reader = std::make_unique<FilesystemFileReader>(m_path);
+            return reader->is_open() ? std::move(reader) : nullptr;
+        }
+
+    private:
+        std::string m_path;
+        uint64_t m_size;
+    };
+} //namespace
+
+
 
 Peer::Peer(const std::string& tracker_ip, int tracker_port, int local_port, const std::string& announce_ip)
     : m_tracker_ip(tracker_ip), m_tracker_port(tracker_port), m_local_port(local_port), m_announce_ip(announce_ip), m_running(false) {
@@ -189,8 +229,20 @@ void Peer::handle_peer_connection(int sock) {
     std::string filename(reinterpret_cast<char*>(req_data.data()), req_data.size());
     emit_status("[Seeder] Peer requested file: " + filename);
 
-    std::ifstream fs(filename, std::ios::binary);
-    if (!fs) {
+    std::shared_ptr<const PeerFileSource> source; {
+        std::lock_guard<std::mutex> lock(m_shared_mutex);
+        const auto it = std::find_if(m_shared_files.begin(), m_shared_files.end(),
+                                     [&filename](const auto &item) {
+                                         return item && item->key() == filename;
+                                    });
+        if (it != m_shared_files.end()) source = *it;
+
+    }
+
+    auto reader = source ? source->open() : nullptr;
+
+    if (!source || !reader ) {
+
         header.type = PeerMsgType::FILE_NOT_FOUND;
         header.length = 0;
         send_all(sock, &header, sizeof(header));
@@ -198,7 +250,7 @@ void Peer::handle_peer_connection(int sock) {
         return;
     }
 
-    uint64_t file_size = std::filesystem::file_size(filename);
+    uint64_t file_size = source->size();
     header.type = PeerMsgType::FILE_SIZE;
     header.length = sizeof(file_size);
     send_all(sock, &header, sizeof(header));
@@ -207,10 +259,13 @@ void Peer::handle_peer_connection(int sock) {
     header.type = PeerMsgType::CHUNK_DATA;
     uint64_t nonce_counter = 2;
     std::vector<uint8_t> buffer(4096);
-    
-    while (fs.good()) {
-        fs.read(reinterpret_cast<char*>(buffer.data()), buffer.size());
-        size_t bytes_read = fs.gcount();
+    bool read_error = false;
+    while (true) {
+        const std::ptrdiff_t bytes_read = reader->read(buffer.data(), buffer.size());
+        if (bytes_read < 0 ) {
+            read_error = true;
+            break;
+        }
         if (bytes_read == 0) break;
 
         std::vector<uint8_t> chunk(buffer.begin(), buffer.begin() + bytes_read);
@@ -220,18 +275,34 @@ void Peer::handle_peer_connection(int sock) {
         send_all(sock, &header, sizeof(header));
         send_all(sock, chunk.data(), chunk.size());
     }
-
+    if (read_error) {
+        emit_status("[Error] Failed while reading shared file: " + filename);
+        close(sock);
+        return;
+    }
     header.type = PeerMsgType::CHUNK_END;
     header.length = 0;
     send_all(sock, &header, sizeof(header));
 
     close(sock);
 }
-bool Peer::register_file(const std::string &path, bool announce) {
-    if (!std::filesystem::exists(path)) {
-        emit_status("[Error] File does not exist.");
+bool Peer::register_file(std::shared_ptr<const PeerFileSource> source, bool announce) {
+   if (!source || source->key().empty()) {
+       emit_status("[Error] Invalid file source");
+       return false;
+   }
+
+    RegisterFileReq req{};
+    if (source->key().size() >= sizeof(req.filename)) {
+        emit_status("[Error] Share name is too long");
         return false;
     }
+
+    if (!source->open()) {
+        emit_status("[Error] Could not open file source");
+        return false;
+    }
+
 
     int sock = connect_to_tracker();
     if (sock < 0) {
@@ -240,10 +311,9 @@ bool Peer::register_file(const std::string &path, bool announce) {
     }
 
     TrackerReqHeader header{TrackerMsgType::REGISTER};
-    RegisterFileReq req{};
-    strncpy(req.filename, path.c_str(), sizeof(req.filename) - 1);
+    strncpy(req.filename, source->key().c_str(), sizeof(req.filename) - 1);
     req.filename[sizeof(req.filename) -1] = '\0';
-    req.filesize = static_cast<uint32_t>(std::filesystem::file_size(path));
+    req.filesize = source->size();
     req.peer_port = static_cast<uint16_t>(m_local_port);
     if (!m_announce_ip.empty()) {
         strncpy(req.announce_ip, m_announce_ip.c_str(), sizeof(req.announce_ip) - 1);
@@ -258,11 +328,15 @@ bool Peer::register_file(const std::string &path, bool announce) {
     }
     {
         std::lock_guard<std::mutex> g(m_shared_mutex);
-        if (std::find(m_shared_files.begin(), m_shared_files.end(), path) == m_shared_files.end())
-            m_shared_files.push_back(path);
+        const auto it = std::find_if(m_shared_files.begin(),m_shared_files.end() ,
+                                     [&source](const auto &item){
+                                         return item && item->key() == source->key();
+                                    });
+        if (it == m_shared_files.end()) m_shared_files.push_back(source);
+        else *it = source;
 
     }
-    if (announce) emit_status("[Shared] " + path + " is now available on tracker.");
+    if (announce) emit_status("[Shared] " + source->key() + " is now available on tracker.");
     return true;
 }
 void Peer::heartbeat_loop() {
@@ -274,7 +348,7 @@ void Peer::heartbeat_loop() {
         lk.unlock();
 
 
-        std::vector<std::string> local_files;
+        std::vector<std::shared_ptr<const PeerFileSource>> local_files;
         { std::lock_guard<std::mutex> g(m_shared_mutex); local_files = m_shared_files; }
         for (const auto& f : local_files ) register_file(f, /*annouce=*/false);
         lk.lock();
@@ -317,10 +391,12 @@ bool Peer::unregister_file(const std::string& path) {
         std::lock_guard<std::mutex> lock(m_shared_mutex);
 
         m_shared_files.erase(
-            std::remove(m_shared_files.begin(),
-                        m_shared_files.end(), path),
-                             m_shared_files.end()
-        );
+            std::remove_if(m_shared_files.begin(), m_shared_files.end(),
+                           [&path](const auto &source) {
+                               return source && source->key() == path;
+                        }),
+                        m_shared_files.end());
+
     }
 
     emit_status("[Unshared] " + path);
@@ -328,7 +404,7 @@ bool Peer::unregister_file(const std::string& path) {
 }
 
 void Peer::unregister_all() {
-    std::vector<std::string> files;
+    std::vector<std::shared_ptr<const PeerFileSource>> files;
 
     {
         std::lock_guard<std::mutex> lock(m_shared_mutex);
@@ -336,13 +412,28 @@ void Peer::unregister_all() {
     }
 
     for (const auto& file : files) {
-        unregister_file(file);
+       if (file ) {
+           unregister_file(file->key());
+    }
     }
 }
 bool Peer::share_file(const std::string& filepath) {
-    return register_file(filepath, true);
+        try {
+            if (!std::filesystem::is_regular_file(filepath)) {
+                emit_status("[Error] File does not exist or is not a regular file.");
+                return false;
+
+            }
+            return register_file(std::make_shared<FilesystemFileSource>(filepath), true);
+        } catch (const std::filesystem::filesystem_error& ) {
+            emit_status("[Error] Could not inspect file.");
+            return false;
+        }
 }
 
+bool Peer::share_file(std::shared_ptr<const PeerFileSource> source) {
+    return register_file(std::move(source), true);
+}
 std::vector<std::string> Peer::list_files() {
     std::vector<std::string> files;
     int sock = connect_to_tracker();
@@ -375,7 +466,9 @@ void Peer::cancel_download() {
         shutdown(sock, SHUT_RDWR);
     }
 }
-
+bool Peer::download_file(std::shared_ptr<const PeerFileSource> source, const std::string& save_path, ProgressFn progress) {
+    return true;
+}
 bool Peer::download_file(const std::string& filename, const std::string& save_path,
                          ProgressFn progress) {
     m_cancel = false;

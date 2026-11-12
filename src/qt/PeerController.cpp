@@ -80,7 +80,25 @@ void PeerController::browse() {
                 QJniObject uri = data.callObjectMethod("getData", "()Landroid/net/Uri;");
                 if (!uri.isValid()) return;
 
-                QString uriString = uri.callObjectMethod("toString", "()Ljava/lang/String;").toString();
+                //keep provider's read grant so the peer can reopen the URI for later requests '
+                const jint grantFlags = data.callMethod<jint>("getFlags", "()I");
+                const jint persistableRead = grantFlags & 0x41; //READ + PERSISTABLE
+
+                if ((persistableRead & 0x41) == 0x41) {
+                    QJniObject context(QNativeInterface::QAndroidApplication::context());
+                    QJniObject resolver = context.callObjectMethod(
+                        "getContentResolver", "()Landroid/content/ContentResolver;");
+                    if (resolver.isValid()) {
+                        resolver.callMethod<void>(
+                            "takePersistableUriPermission",
+                            "(Landroid/net/Uri;I)V", uri.object(), 0x01);
+
+                    } else {
+                        qDebug() << "Picker did not provide a persistable read grnat";
+                    }
+
+                }
+                QString uriString = uri.callObjectMethod("toString", "()Ljava/lang/String;").toString(); //apparently this only exposes a document reference not a filepath
 
 
                 qDebug() << "Selected File URI:" << uriString;

@@ -19,7 +19,7 @@ struct TrackerReqHeader {
 
 struct RegisterFileReq {
     char filename[256];
-    uint32_t filesize;
+    uint64_t filesize;
     uint16_t peer_port;
     char announce_ip[64];
 };

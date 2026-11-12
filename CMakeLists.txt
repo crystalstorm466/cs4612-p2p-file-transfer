@@ -58,6 +58,8 @@ if(ANDROID)
         set(P2P_ANDROID_WORKER src/qt/PeerWorker.cpp)
     endif()
 
+    list(APPEND P2P_ANDROID_WORKER src/qt/AndroidDocumentSource.cpp)
+
     qt_add_executable(p2p_gui
         src/qt/main_qml.cpp
         src/qt/PeerWorker.h

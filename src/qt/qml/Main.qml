@@ -84,7 +84,7 @@ ApplicationWindow {
                     }
                     window.connecting = true
                     status.text = "Connecting to tracker..."
-                    peerWorker.start(address, trackerPort.value,
+                    peerController.start(address, trackerPort.value,
                                      localPort.value, announceIp.text.trim())
                 }
             }
@@ -94,7 +94,7 @@ ApplicationWindow {
                 enabled: window.connected
                 onClicked: {
                     status.text = "Stopping..."
-                    peerWorker.stop()
+                    peerController.stop()
                 }
             }
         }
@@ -105,7 +105,7 @@ ApplicationWindow {
                 text: "Browse Files"
                 onClicked: {
 
-                    peerWorker.browse();
+                    peerController.browse();
 
                     window.connecting = true
 
@@ -117,7 +117,7 @@ ApplicationWindow {
                 enabled: window.connected
                 onClicked: {
                     status.text = "Stopping..."
-                    peerWorker.stop()
+                    peerController.stop()
                 }
             }
         }
@@ -134,7 +134,7 @@ ApplicationWindow {
             enabled: window.connected
             onClicked: {
                 status.text = "Requesting file list..."
-                peerWorker.refresh()
+                peerController.refresh()
             }
         }
 
@@ -162,7 +162,7 @@ ApplicationWindow {
     }
 
     Connections {
-        target: peerWorker
+        target: peerController
 
         function onStarted(ok, message) {
             window.connecting = false
