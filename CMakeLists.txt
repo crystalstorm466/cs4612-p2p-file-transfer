@@ -7,52 +7,63 @@ set(CMAKE_AUTOMOC ON)
 
 option(P2P_ANDROID_UI_PREVIEW "Build GUI without peer networking" OFF)
 
-if(ANDROID)
-    set(P2P_ANDROID_UI_PREVIEW ON)
+if(NOT P2P_ANDROID_UI_PREVIEW)
+    # Botan installed by the host distro is only for desktop builds. Android
+    # must link the archive built with the Android NDK for this ABI.
+    if(ANDROID)
+        set(BOTAN_ANDROID_ROOT "" CACHE PATH
+            "Prefix where Botan 3 was installed for the Android ABI")
+        if(NOT BOTAN_ANDROID_ROOT)
+            message(FATAL_ERROR
+                "Set BOTAN_ANDROID_ROOT to the Android Botan 3 install prefix")
+        endif()
+
+        set(BOTAN3_INCLUDE_DIR "${BOTAN_ANDROID_ROOT}/include/botan-3")
+        set(BOTAN3_LIBRARY "${BOTAN_ANDROID_ROOT}/lib/libbotan-3.a")
+        if(NOT EXISTS "${BOTAN3_INCLUDE_DIR}/botan/build.h"
+           OR NOT EXISTS "${BOTAN3_LIBRARY}")
+            message(FATAL_ERROR
+                "Botan 3 not found under BOTAN_ANDROID_ROOT=${BOTAN_ANDROID_ROOT}")
+        endif()
+
+        add_library(Botan3::Botan STATIC IMPORTED GLOBAL)
+        set_target_properties(Botan3::Botan PROPERTIES
+            IMPORTED_LOCATION "${BOTAN3_LIBRARY}"
+            INTERFACE_INCLUDE_DIRECTORIES "${BOTAN3_INCLUDE_DIR}"
+        )
+        set(P2P_BOTAN_TARGET Botan3::Botan)
+    else()
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(BOTAN REQUIRED IMPORTED_TARGET botan-3)
+        set(P2P_BOTAN_TARGET PkgConfig::BOTAN)
+    endif()
+
+    find_package(Threads REQUIRED)
+
+    add_library(p2p_core
+        src/peer.cpp
+        src/crypto_utils.cpp
+    )
+    target_include_directories(p2p_core PUBLIC src)
+    target_link_libraries(p2p_core PUBLIC ${P2P_BOTAN_TARGET} Threads::Threads)
 endif()
-
-# 1. Configure Botan target based on target platform (Android vs Desktop)
-if(ANDROID)
-   set(BOTAN3_INCLUDE_DIR "${BOTAN_ANDROID_ROOT}/include/botan-3")
-set(BOTAN3_LIBRARY "${BOTAN_ANDROID_ROOT}/lib/libbotan-3.a")
-
-if(NOT EXISTS "${BOTAN3_INCLUDE_DIR}/botan/build.h"
-   OR NOT EXISTS "${BOTAN3_LIBRARY}")
-    message(FATAL_ERROR
-        "Botan 3 not found under BOTAN_ANDROID_ROOT=${BOTAN_ANDROID_ROOT}")
-endif()
-
-add_library(Botan3::Botan STATIC IMPORTED GLOBAL)
-set_target_properties(Botan3::Botan PROPERTIES
-    IMPORTED_LOCATION "${BOTAN3_LIBRARY}"
-    INTERFACE_INCLUDE_DIRECTORIES "${BOTAN3_INCLUDE_DIR}"
-)
-    set(P2P_BOTAN_TARGET Botan3::Botan)
-
-else()
-    find_package(PkgConfig REQUIRED)
-    pkg_check_modules(BOTAN REQUIRED IMPORTED_TARGET botan-3)
-    set(P2P_BOTAN_TARGET PkgConfig::BOTAN)
-endif()
-
-# 2. Build core library shared across targets
-find_package(Threads REQUIRED)
-
-add_library(p2p_core
-    src/peer.cpp
-    src/crypto_utils.cpp
-)
-target_include_directories(p2p_core PUBLIC src)
-target_link_libraries(p2p_core PUBLIC ${P2P_BOTAN_TARGET} Threads::Threads)
 
 # 3. Platform-specific targets (Android vs Desktop)
 if(ANDROID)
-    find_package(Qt6 REQUIRED COMPONENTS Quick Qml QuickControls2)
+    find_package(Qt6 REQUIRED COMPONENTS Quick Qml QuickControls2 CorePrivate)
+
+    if(P2P_ANDROID_UI_PREVIEW)
+        set(P2P_ANDROID_WORKER src/qt/PeerWorkerPreview.cpp)
+    else()
+        set(P2P_ANDROID_WORKER src/qt/PeerWorker.cpp)
+    endif()
 
     qt_add_executable(p2p_gui
         src/qt/main_qml.cpp
         src/qt/PeerWorker.h
-        src/qt/PeerWorkerPreview.cpp
+        src/qt/PeerController.h
+        src/qt/PeerController.cpp
+        ${P2P_ANDROID_WORKER}
     )
 
     set_source_files_properties(src/qt/qml/Main.qml
@@ -67,9 +78,14 @@ if(ANDROID)
             src/qt/qml/Main.qml
     )
 
-    target_compile_definitions(p2p_gui PRIVATE P2P_ANDROID_UI_PREVIEW=1)
     target_include_directories(p2p_gui PRIVATE src)
-    target_link_libraries(p2p_gui PRIVATE Qt6::Quick Qt6::QuickControls2 p2p_core)
+    target_link_libraries(p2p_gui PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::CorePrivate)
+
+    if(P2P_ANDROID_UI_PREVIEW)
+        target_compile_definitions(p2p_gui PRIVATE P2P_ANDROID_UI_PREVIEW=1)
+    else()
+        target_link_libraries(p2p_gui PRIVATE p2p_core)
+    endif()
 
     set_target_properties(p2p_gui PROPERTIES
         QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android"

@@ -1,11 +1,15 @@
 #ifndef PEERCONTROLLER_H
 #define PEERCONTROLLER_H
 
+#pragma once
 #include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QThread>
+#if defined(Q_OS_ANDROID)
 
+#include<QJniObject>
+#endif
 class PeerWorker;
 
 // GUI-thread facade for QML. It queues every operation to PeerWorker so
@@ -16,7 +20,7 @@ class PeerController : public QObject {
 public:
     explicit PeerController(QObject* parent = nullptr);
     ~PeerController() override;
-
+    Q_INVOKABLE void browse();
 public slots:
     void start(const QString& trackerIp, int trackerPort, int localPort,
                const QString& announceIp);
@@ -25,6 +29,7 @@ public slots:
     void download(const QString& name, const QString& savePath);
     void stop();
     void requestCancel();
+  //  void handleActivityResult(int requestCode, int resultCode, const QJniObject &data);
 
 signals:
     void status(const QString& message);

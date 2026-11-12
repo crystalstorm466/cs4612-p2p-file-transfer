@@ -88,8 +88,13 @@ test -d "$ANDROID_NDK_ROOT"
 Configure, build and Install 
 ```
 rm -rf build-android
-
+export ANDROID_SDK_ROOT="$HOME/Android/Sdk"
+export ANDROID_NDK_ROOT="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
 export QT_ANDROID_ROOT="$HOME/Qt/6.12.0/android_arm64_v8a"
+export BOTAN_ANDROID_ROOT="$PWD/botan-install/android-arm64-v8a"
+
+test -f "$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" || echo "NDK path is wrong"
+test -f "$BOTAN_ANDROID_ROOT/lib/libbotan-3.a" || echo "Botan path is wrong"
 
 "$QT_ANDROID_ROOT/bin/qt-cmake" -S . -B build-android -GNinja \
   -DBOTAN_ANDROID_ROOT="$BOTAN_ANDROID_ROOT" \
@@ -128,4 +133,7 @@ Client (GUI):
 
 In the GUI, fill in the tracker IP/port and local seeder port, click **Start**, then use **Share**, **Refresh**, and **Download selected**.
 
+To view logs in ADB:
+
+`adb logcat --pid=$(adb shell pidof -s net.cardinalsystem.p2pfiletransfer)`
 

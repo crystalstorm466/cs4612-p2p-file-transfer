@@ -3,6 +3,7 @@
 #include <QDebug>
 #include <exception>
 
+
 PeerWorker::PeerWorker(QObject* parent) : QObject(parent) {}
 
 PeerWorker::~PeerWorker() = default;
@@ -50,6 +51,8 @@ void PeerWorker::start(const QString& trackerIp, int trackerPort, int localPort,
         emit started(false, QString::fromStdString(e.what()));
     }
 }
+
+
 
 void PeerWorker::share(const QString& path) {
     if (!ensureRunning("share")) {

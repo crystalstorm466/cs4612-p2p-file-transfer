@@ -7,6 +7,10 @@
 #include <QMetaObject>
 #include <QtGlobal>
 #include <QtCore/private/qandroidextras_p.h>
+#include <QJniObject>
+#include <QJniEnvironment>
+#include <QCoreApplication>
+#include <QtCore/qnativeinterface.h>
 #if defined(Q_OS_ANDROID)
 // #include <QtCore/private/qandroidextras_p.h> // For Qt 6 Android APIs
 #include <QPermission>
@@ -25,6 +29,8 @@ PeerController::PeerController(QObject* parent) : QObject(parent), m_worker(new 
     connect(m_worker, &PeerWorker::downloadActive, this, &PeerController::downloadActive);
     connect(m_worker, &PeerWorker::started, this, &PeerController::started);
     connect(m_worker, &PeerWorker::error, this, &PeerController::error);
+
+    connect(m_worker, &PeerWorker::download, this, &PeerController::browse);
 
     m_thread.start();
     PeerController::checkRequestPerms();
@@ -45,38 +51,51 @@ PeerController::~PeerController() {
 
 
 
-// void PeerController::checkRequestPerms() {
-// #if defined(Q_OS_ANDROID)
-//
-//     // QPermission permission = QWifiPermission{};
-//     //QLocationPermission permission;
-//     const QString permission =
-//     QStringLiteral("android.permission.ACCESS_LOCAL_NETWORK");
-//
-//
-//     Qt::PermissionStatus status = qApp->checkPermission(permissionString);
-//     switch (status) {
-//         case Qt::PermissionStatus::Granted:
-//             qDebug() << "Wi-Fi / Nearby permission already granted";
-//             break;
-//         case Qt::PermissionStatus::Denied:
-//             qDebug() << "Wi-Fi / Nearby permission denied.";
-//             break;
-//         case Qt::PermissionStatus::Undetermined:
-//             qApp->requestPermission(permissionString, [](const QPermission &result) {
-//                 if (result.status() == Qt::PermissionStatus::Granted) {
-//                     qDebug() << "User granted perms";
-//                 } else {
-//                     qDebug() << "User rejected perms";
-//                 }
-//             });
-//             break;
-//
-//     }
-//
-// #endif
-// }
+void PeerController::browse() {
+    QJniObject activity(QNativeInterface::QAndroidApplication::context());
+    if (!activity.isValid()) {
+        qDebug() << "error: activity invalid failed to open picker";
+    }
 
+
+
+
+
+        QJniObject action = QJniObject::fromString("android.intent.action.OPEN_DOCUMENT");
+        QJniObject intent("android/content/Intent", "(Ljava/lang/String;)V", action.object());
+
+        if (!intent.isValid()) return;
+
+
+        QJniObject mimeType = QJniObject::fromString("*/*");
+        intent.callMethod<jobject>("setType", "(Ljava/lang/String;)Landroid/content/Intent;", mimeType.object());
+        // 3. Add persistable flags
+       // jint flags = 0x00000001 | 0x00000002; // (FLAG_GRANT_READ_URI_PERMISSION | FLAG_GRANT_WRITE_URI_PERMISSION)
+      //  intent.callMethod<jobject>("addFlags", "(I)Landroid/intent/Intent;", flags);
+
+        QtAndroidPrivate::startActivity(intent, 42, [this](int requestCode, int resultCode, const QJniObject &data) {
+            qDebug() << "Picker callback: " << requestCode << resultCode;
+            if (requestCode == 42 && resultCode == -1) {
+                if (!data.isValid()) return;
+                QJniObject uri = data.callObjectMethod("getData", "()Landroid/net/Uri;");
+                if (!uri.isValid()) return;
+
+                QString uriString = uri.callObjectMethod("toString", "()Ljava/lang/String;").toString();
+
+
+                qDebug() << "Selected File URI:" << uriString;
+                QMetaObject::invokeMethod(m_worker, "share", Qt::QueuedConnection,
+                                          Q_ARG(QString, uriString));
+            }
+
+
+        });
+}
+
+// void PeerController::handleActivityResult(int requestCode, int resultCode, const QJniObject &data) {
+//
+//
+// }
 
 void PeerController::checkRequestPerms()
 {

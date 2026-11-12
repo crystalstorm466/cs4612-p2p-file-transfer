@@ -38,7 +38,7 @@ ApplicationWindow {
         TextField {
             id: trackerIp
             Layout.fillWidth: true
-            placeholderText: "Desktop tracker IP address"
+            placeholderText: "Tracker IP address"
             inputMethodHints: Qt.ImhFormattedNumbersOnly
         }
 
@@ -79,13 +79,36 @@ ApplicationWindow {
                 onClicked: {
                     const address = trackerIp.text.trim()
                     if (address.length === 0) {
-                        status.text = "Enter the desktop's LAN IP address."
+                        status.text = "Enter the tracker's IP address."
                         return
                     }
                     window.connecting = true
                     status.text = "Connecting to tracker..."
                     peerWorker.start(address, trackerPort.value,
                                      localPort.value, announceIp.text.trim())
+                }
+            }
+
+            Button {
+                text: "Stop"
+                enabled: window.connected
+                onClicked: {
+                    status.text = "Stopping..."
+                    peerWorker.stop()
+                }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+
+            Button {
+                text: "Browse Files"
+                onClicked: {
+
+                    peerWorker.browse();
+
+                    window.connecting = true
+
                 }
             }
 
