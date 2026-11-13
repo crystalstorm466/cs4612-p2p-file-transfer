@@ -1,7 +1,6 @@
 #include "peer.h"
 #include "messages.h"
 #include "crypto_utils.h"
-
 #include <cstdint>
 #include <iostream>
 #include <fstream>
@@ -11,6 +10,7 @@
 #include <memory>
 #include <mutex>
 #include <netinet/in.h>
+#include <string>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <netdb.h>
@@ -92,6 +92,16 @@ Peer::~Peer() {
     }
 }
 
+void Peer::set_log_callback(LogCallback callback)
+{
+    m_log_callback = std::move(callback);
+}
+
+void Peer::log_debug(const std::string& message) const
+{
+    if (m_log_callback)
+        m_log_callback(message);
+}
 void Peer::set_status_callback(StatusFn status) {
     std::lock_guard<std::mutex> lock(m_status_mutex);
     m_status = std::move(status);
@@ -244,17 +254,32 @@ void Peer::handle_peer_connection(int sock) {
         if (it != m_shared_files.end()) source = *it;
 
     }
-
-    auto reader = source ? source->open() : nullptr;
-
-    if (!source || !reader ) {
-
+    //auto reader = source ? source->open() : nullptr;
+    if (!source) {
+          emit_status("[SEEDER] No shared source matches request: " + filename);
+        // header.type = PeerMsgType::FILE_NOT_FOUND;
+        // header.length = 0;
+        // send_all(sock, &header, sizeof(header));
+        // close(sock);
+        return;
+    }
+    auto reader = source->open();
+    if (!reader) {
+        emit_status("[Seeder] Matched key but could not open source: " + filename);
         header.type = PeerMsgType::FILE_NOT_FOUND;
         header.length = 0;
         send_all(sock, &header, sizeof(header));
         close(sock);
         return;
     }
+    // if (!source || !reader ) {
+    //
+    //     header.type = PeerMsgType::FILE_NOT_FOUND;
+    //     header.length = 0;
+    //     send_all(sock, &header, sizeof(header));
+    //     close(sock);
+    //     return;
+    // }
 
     uint64_t file_size = source->size();
     header.type = PeerMsgType::FILE_SIZE;
@@ -516,6 +541,8 @@ bool Peer::download_file(const std::string& filename, const std::string& save_pa
         return false;
     }
 
+    log_debug(std::string("The target peer IP is ") + target_peer.ip +
+    " and the port is " + std::to_string(target_peer.port));
     int sock = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
     if (sock < 0) {
         freeaddrinfo(res);
@@ -644,3 +671,4 @@ bool Peer::download_file(const std::string& filename, const std::string& save_pa
 
     return success;
 }
+

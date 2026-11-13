@@ -41,6 +41,8 @@ public:
     Peer(const std::string& tracker_ip, int tracker_port, int local_port, const std::string& announce_ip = "");
     ~Peer();
 
+    using LogCallback = std::function<void(const std::string&)>;
+    void set_log_callback(LogCallback callback);
     void set_status_callback(StatusFn status);
 
     bool start_seeder();
@@ -58,6 +60,8 @@ public:
     void heartbeat_loop();
 
 private:
+    LogCallback m_log_callback;
+    void log_debug(const std::string& message) const;
     void emit_status(const std::string& msg) const;
     void seeder_loop();
     void handle_peer_connection(int sock);

@@ -147,7 +147,7 @@ void PeerController::start(const QString& trackerIp, int trackerPort, int localP
         Q_ARG(QString, trackerIp), Q_ARG(int, trackerPort), Q_ARG(int, localPort),
         Q_ARG(QString, announceIp));
 }
-
+//
 void PeerController::share(const QString& path) {
     QMetaObject::invokeMethod(m_worker, "share", Qt::QueuedConnection,
                               Q_ARG(QString, path));

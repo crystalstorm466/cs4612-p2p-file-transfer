@@ -10,6 +10,8 @@
 
 #include<QJniObject>
 #endif
+
+
 class PeerWorker;
 
 // GUI-thread facade for QML. It queues every operation to PeerWorker so
