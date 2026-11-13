@@ -49,7 +49,108 @@ PeerController::~PeerController() {
 }
 
 
+void PeerController::selectFile(const QString& name) {
 
+    // QJniObject context = QNativeInterface::QAndroidApplication::context();
+    // if (!context.isValid()) {
+    //     return;
+    // }
+    //
+    //     // QJniObject action = QJniObject::fromString("android.intent.action.OPEN_DOCUMENT_TREE");
+    //     // QJniObject intent("android/content/Intent", "(Ljava/lang/String;)V", action.object());
+    //
+    //
+    //     QJniObject downloadServerStr = QJniObject::getStaticObjectField<jstring>(
+    //         "android/content/Context", "DOWNLOAD_SERVICE");
+    //
+    //     QJniObject manager = context.callObjectMethod(
+    //         "getSystemService",
+    //         "(Ljava/lang/String;)Ljava/lang/Object;",
+    //         downloadServerStr.object());
+    //
+    //     if (!manager.isValid()) {
+    //         return;
+    //     }
+    //     // QMetaObject::invokeMethod(m_worker, "download", Qt::QueuedConnection,
+    //     //                           Q_ARG(QString, uriString));
+    //
+    //     QJniObject dirDownloads = QJniObject::getStaticObjectField<jstring>(
+    //         "android/os/Environment", "DIRECTORY_DOWNLOADS");
+    //
+    //     QJniObject fileObj = QJniObject::callStaticObjectMethod(
+    //         "android/os/Environment",
+    //         "getExternalStoragePublicDirectory",
+    //         "(Ljava/lang/String;)Ljava/io/File;",
+    //         dirDownloads.object());
+    //     QString defaultDownloadPath;
+    //     if (fileObj.isValid()) {
+    //
+    //         QJniObject pathStringObj = fileObj.callObjectMethod(
+    //             "toString",
+    //             "()Ljava/lang/String;"
+    //         );
+    //         if (pathStringObj.isValid()) {
+    //             defaultDownloadPath = pathStringObj.toString();
+    //         }
+    //     }
+    //     QJniObject request(
+    //         "android/app/DownloadManager$Request",
+    //         "(Landroid/net/Uri;)V",
+    //         uri.object());
+    //
+    //     qDebug() << "line 96: " << defaultDownloadPath;
+    //     qDebug() << "line 97: " << name;
+    //     QString fullDestPath = defaultDownloadPath + "/" + name;
+    //     QJniObject destFile("java/io/File", "(Ljava/lang/String;)V", QJniObject::fromString(fullDestPath).object());
+    //     QJniObject destUri = QJniObject::callStaticObjectMethod(
+    //         "android/net/Uri",
+    //         "fromFile",
+    //         "(Ljava/io/File;)Landroid/net/Uri;",
+    //         destFile.object());
+    //     if (destUri.isValid()) {
+    //         request.callMethod<jobject>(
+    //             "setDestinationUri",
+    //             "(Landroid/net/Uri;)Landroid/app/DownloadManager$Request;",
+    //             destUri.object()
+    //         );
+    //     }
+
+        QMetaObject::invokeMethod(m_worker, "download", Qt::QueuedConnection,
+                                  Q_ARG(QString, name), Q_ARG(QString, nullptr));
+
+        // request.callMethod<jobject>(
+        //     "setNotificationVisibility",
+        //     "(I)Landroid/app/DownloadManager$Request;",
+        //     1);
+        //
+        // jlong reference = manager.callMethod<jlong>(
+        //     "enqueue",
+        //     "(Landroid/app/DownloadManager$Request;)J",
+        //     request.object());
+        //
+        //
+        //
+        // QJniObject fileUri = manager.callObjectMethod(
+        //     "getUriForDownloadedFile",
+        //     "(J)Landroid/net/Uri;",
+        //     reference
+        // );
+        //
+        // if (fileUri.isValid()) {
+        //
+        //     QJniObject uriStringObj = fileUri.callObjectMethod(
+        //         "toString",
+        //         "()Ljava/lang/String;"
+        //     );
+        //
+        //     if (uriStringObj.isValid()) {
+        //         QString uriString = uriStringObj.toString();
+        //         qDebug() << "Downloaded file: " << uriString;
+        //     }
+        //
+        // }
+
+}
 
 void PeerController::browse() {
     QJniObject activity(QNativeInterface::QAndroidApplication::context());

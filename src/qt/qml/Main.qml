@@ -135,6 +135,8 @@ ApplicationWindow {
                         window.connecting = true
                         status.text = "Connecting to tracker..."
                         peerController.start(address, trackerPort.value, localPort.value, announceIp.text.trim())
+                        peerController.refresh()
+
                     }
                 }
 
@@ -229,22 +231,32 @@ ApplicationWindow {
                 border.color: sysPalette.mid
                 border.width: 1
 
-                ListView {
+                ListView { //each file is a button
                     id: fileListView
                     anchors.fill: parent
                     anchors.margins: 4
                     clip: true
                     model: window.sharedFiles
 
-                    delegate: ItemDelegate {
+                    delegate: Button {
                         required property string modelData
                         width: fileListView.width
+                        text: modelData
+                        enabled: window.connected
+
+                        onClicked:  {
+                            status.text = "Selected file: " + modelData
+                            peerController.selectFile(modelData)
+                        }
                         contentItem: Label {
                             text: modelData
                             elide: Text.ElideRight
-                            font.pixelSize: 14
-                            color: sysPalette.text
                             verticalAlignment: Text.AlignVCenter
+                            horizontalAlignment: Text.AlignLeft
+                            leftPadding: 12
+                            font.pixelSize: 14
+                            //color: sysPalette.text
+                            color: Material.foreground
                         }
                     }
                 }

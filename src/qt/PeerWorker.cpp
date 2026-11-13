@@ -113,6 +113,8 @@ void PeerWorker::download(const QString& name, const QString& savePath) {
     emit busyChanged(true);
     emit downloadActive(true);
 
+
+
     m_peer->download_file(
         name.toStdString(), savePath.toStdString(),
         [this](uint64_t done, uint64_t total) {
