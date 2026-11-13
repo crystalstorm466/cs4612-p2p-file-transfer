@@ -246,7 +246,7 @@ ApplicationWindow {
 
                         onClicked:  {
                             status.text = "Selected file: " + modelData
-                            peerController.selectFile(modelData)
+                            peerController.download(modelData, null)
                         }
                         contentItem: Label {
                             text: modelData

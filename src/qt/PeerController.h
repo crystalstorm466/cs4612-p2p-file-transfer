@@ -26,10 +26,10 @@ public slots:
                const QString& announceIp);
     void share(const QString& path);
     void refresh();
-     void download(const QString& name, const QString& savePath);
+    Q_INVOKABLE void download(const QString& name, const QString& savePath);
     void stop();
     void requestCancel();
-    Q_INVOKABLE void selectFile(const QString& name);
+    // Q_INVOKABLE void selectFile(const QString& name);
   //  void handleActivityResult(int requestCode, int resultCode, const QJniObject &data);
 
 signals:

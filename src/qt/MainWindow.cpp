@@ -199,14 +199,14 @@ void MainWindow::onDownloadClicked() {
         return;
     }
 
-    const QString name = item->text();
+    const QString name = item->text(); //dispaly name (file path)
     const QString suggested = QDir::home().filePath(QFileInfo(name).fileName());
     const QString savePath =
         QFileDialog::getSaveFileName(this, "Save file as", suggested);
     if (savePath.isEmpty()) {
         return;
     }
-
+    qDebug() << "file name passed is: " << name;
     QMetaObject::invokeMethod(m_worker, "download", Qt::QueuedConnection,
                               Q_ARG(QString, name), Q_ARG(QString, savePath));
 }

@@ -50,7 +50,7 @@ public:
     std::vector<std::string> list_files();
     bool download_file(const std::string& filename, const std::string& save_path = "",
                        ProgressFn progress = {});
-    bool download_file(std::shared_ptr<const PeerFileSource> source, const std::string& save_path, ProgressFn progress = {});
+    //bool download_file(std::shared_ptr<const PeerFileSource> source, const std::string& save_path, ProgressFn progress = {});
     void cancel_download();
 
     bool unregister_file(const std::string& path);

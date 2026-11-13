@@ -19,9 +19,10 @@
 #if defined(Q_OS_ANDROID)
 
 #include<QJniObject>
-#include <QtCore/private/qandroidextras_p.h>
-
+#include <QStandardPaths>
 #endif
+
+
 namespace {
     class FilesystemFileReader final : public PeerFileReader {
         public:
@@ -471,9 +472,7 @@ void Peer::cancel_download() {
         shutdown(sock, SHUT_RDWR);
     }
 }
-bool Peer::download_file(std::shared_ptr<const PeerFileSource> source, const std::string& save_path, ProgressFn progress) {
-    return true;
-}
+
 bool Peer::download_file(const std::string& filename, const std::string& save_path,
                          ProgressFn progress) {
 
@@ -564,72 +563,34 @@ bool Peer::download_file(const std::string& filename, const std::string& save_pa
     send_all(sock, &enc_req_len, sizeof(enc_req_len));
     send_all(sock, enc_filename.data(), enc_req_len);
 
-#if !defined(Q_OS_ANDROID) || defined(P2P_ANDROID_UI_PREVIEW)
-    QJniObject context = QNativeInterface::QAndroidApplication::context();
-    if (!context.isValid()) {
-        return;
-    }
-    QJniObject downloadServiceStr = QJniObject::getStaticObjectField<jstring>(
-        "android/content/Context", "DOWNLOAD_SERVICE");
-    QJniObject manager = context.callObjectMethod(
-        "getSystemService",
-        "(Ljava/lang/String;)Ljava/lang/Object;",
-        downloadServiceStr.object());
-    if (!manager.isValid) {
-        return;
-    }
-
-    QJniObject uri = QJniObject::callStaticObjectMethod(
-        "android/net/Uri",
-        "parse",
-        "(Ljava/lang/String;)Landroid/net/Uri;",
-        QJniObject::fromString(name).object());
-
-    if (!uri.isValid()) {
-        return;
-    }
-    QJniObject request(
-        "android/app/DownloadManager$Request",
-        "(Landroid/net/Uri;)V",
-        uri.object());
-
-    QUrl qUrl(name);
-    QString filename qUrl.fileName();
-    if (fileName.isEmpty()) {
-        filename = "download";
-    }
-
-    QString fullDestPath = defaultDownloadPath + "/" + filename;
-    QJniObject destFile("java/io/File", "(Ljava/lang/String;)V", QJniObject::fromString(fullDestPath).object());
-    QJniObject destUri = QJniObject::callStaticObjectMethod(
-        "android/net/Uri",
-        "fromFile",
-        "(Ljava/io/File;)Landroid/net/Uri;",
-        destFile.object());
-    if (destUri.isValid()) {
-        request.callMethod<jobject>(
-            "setDestinationUri",
-            "(Landroid/net/Uri;)Landroid/app/DownloadManager$Request;",
-            destUri.object()
-        );
-    }
 
 
+    // std::string out_filename = save_path.empty()
+    //     ? "downloaded_" + std::filesystem::path(filename).filename().string()
+    //     : save_path;
+    std::string out_filename;
+    if (!save_path.empty()) {
+        out_filename = save_path;
+    } else {
+        std::string base_name = "downloaded_" + std::filesystem::path(filename).filename().string();
 
-
+#if defined(Q_OS_ANDROID)
+        QString downloadDir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+        if (downloadDir.isEmpty()) {
+            downloadDir = QStandardPaths::AppLocalDataLocation);
+        }
+        out_filename = downloadDir.toStdString() + "/" + base_name;
+#else
+        out_filename = base_name;
 #endif
-
-    std::string out_filename = save_path.empty()
-        ? "downloaded_" + std::filesystem::path(filename).filename().string()
-        : save_path;
-
-    std::ofstream os(out_filename, std::ios::binary);
-    if (!os) {
-        emit_status("[Error] Could not open output file: " + out_filename);
-        close(sock);
-        m_download_sock = -1;
-        return false;
     }
+    std::ofstream os(out_filename, std::ios::binary);
+        if (!os) {
+            emit_status("[Error] Could not open output file: " + out_filename);
+            close(sock);
+            m_download_sock = -1;
+            return false;
+        }
 
     uint64_t nonce_counter = 2;
     uint64_t total_size = 0;
@@ -640,6 +601,7 @@ bool Peer::download_file(const std::string& filename, const std::string& save_pa
         if (m_cancel) {
             break;
         }
+
         if (!recv_all(sock, &pheader, sizeof(pheader))) break;
         if (pheader.type == PeerMsgType::FILE_NOT_FOUND) {
             emit_status("[Error] Peer says file not found.");
@@ -671,17 +633,6 @@ bool Peer::download_file(const std::string& filename, const std::string& save_pa
                 progress(downloaded_size, total_size);
             }
         }
-#if !defined(Q_OS_ANDROID) || defined(P2P_ANDROID_UI_PREVIEW)
-
-        request.callMethod<jobject>(
-            "setNotificationVisibility",
-            "(I)Landroid/app/DownloadManager$Request;",
-                                    1);
-
-        jlong reference = manager.callMethod<jlong>(
-            "enqueue",
-            "(Landroid/app/DownloadManager$Request;)J",
-                                                    request.object());
     }
     close(sock);
     m_download_sock = -1;
@@ -689,14 +640,7 @@ bool Peer::download_file(const std::string& filename, const std::string& save_pa
     if (m_cancel) {
         emit_status("[Cancelled] Download cancelled.");
     }
-    return success;
-#endif
-    close(sock);
-    m_download_sock = -1;
 
-    if (m_cancel) {
-        emit_status("[Cancelled] Download cancelled.");
-    }
 
     return success;
 }
