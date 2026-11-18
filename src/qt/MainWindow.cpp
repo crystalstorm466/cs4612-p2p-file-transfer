@@ -86,7 +86,6 @@ void MainWindow::buildUi() {
     auto* shareRow = new QHBoxLayout();
     m_sharePath = new QLineEdit(filesBox);
     m_sharePath->setPlaceholderText("File to share");
-    m_browseButton = new QPushButton("Browse...");
     m_shareButton = new QPushButton("Share", filesBox);
     shareRow->addWidget(m_sharePath, 1);
     //shareRow->addWidget(m_browseButton);
@@ -95,7 +94,6 @@ void MainWindow::buildUi() {
     filesLayout->addWidget(new QLabel("Available files on tracker:", filesBox));
     m_fileList = new QListWidget(filesBox);
     filesLayout->addWidget(m_fileList, 1);
-    filesLayout->addWidget(m_browseButton);
     auto* fileButtons = new QHBoxLayout();
     m_refreshButton = new QPushButton("Refresh", filesBox);
     m_downloadButton = new QPushButton("Download selected", filesBox);
@@ -129,7 +127,6 @@ void MainWindow::buildUi() {
 
     connect(m_startButton, &QPushButton::clicked, this, &MainWindow::onStartClicked);
     connect(m_stopButton, &QPushButton::clicked, this, &MainWindow::onStopClicked);
-    connect(m_browseButton, &QPushButton::clicked, this, &MainWindow::onBrowseShare);
     connect(m_shareButton, &QPushButton::clicked, this, &MainWindow::onShareClicked);
     connect(m_refreshButton, &QPushButton::clicked, this, &MainWindow::onRefreshClicked);
     connect(m_downloadButton, &QPushButton::clicked, this, &MainWindow::onDownloadClicked);
@@ -161,8 +158,8 @@ void MainWindow::onStopClicked() {
     QMetaObject::invokeMethod(m_worker, "stop", Qt::QueuedConnection);
 }
 
-void MainWindow::onBrowseShare() {
-   // const QString path = QFileDialog::getOpenFileName(this, "Select a file to share");
+
+void MainWindow::onShareClicked() {
     QString filePath = QFileDialog::getOpenFileName(
         this,
         "Select a file",
@@ -177,15 +174,7 @@ void MainWindow::onBrowseShare() {
         onRefreshClicked();
         updateActions();
     }
-}
 
-void MainWindow::onShareClicked() {
-    const QString path = m_sharePath->text().trimmed();
-    if (path.isEmpty()) {
-        QMessageBox::warning(this, "No file selected", "Choose a file to share.");
-        return;
-    }
-    QMetaObject::invokeMethod(m_worker, "share", Qt::QueuedConnection, Q_ARG(QString, path));
 }
 
 void MainWindow::onRefreshClicked() {
@@ -284,7 +273,6 @@ void MainWindow::updateActions() {
     m_stopButton->setEnabled(m_connected && idle);
 
     const bool ready = m_connected && idle;
-    m_browseButton->setEnabled(ready);
     m_shareButton->setEnabled(ready);
     m_refreshButton->setEnabled(ready);
     m_downloadButton->setEnabled(ready && m_fileList->currentItem() != nullptr);

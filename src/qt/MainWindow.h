@@ -28,7 +28,6 @@ protected:
 private slots:
     void onStartClicked();
     void onStopClicked();
-    void onBrowseShare();
     void onShareClicked();
     void onRefreshClicked();
     void onDownloadClicked();
@@ -56,7 +55,6 @@ private:
     QPushButton* m_stopButton = nullptr;
 
     QLineEdit* m_sharePath = nullptr;
-    QPushButton* m_browseButton = nullptr;
     QPushButton* m_shareButton = nullptr;
 
     QListWidget* m_fileList = nullptr;
