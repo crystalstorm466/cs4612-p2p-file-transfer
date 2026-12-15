@@ -67,7 +67,7 @@ void PeerWorker::share(const QString& path) {
     emit busyChanged(true);
 //    const bool ok = m_peer->share_file(path.toStdString());
     bool ok = false;
-#if defined(Q_OS_ANDROID) && !defined (P2P_ANDROID_UI_PREVIEW)
+#if defined(Q_OS_ANDROID) || defined(P2P_BUILD_ANDROID) || defined(__ANDROID__)
     QString sourceError;
     auto source = createAndroidDocumentSource(path, &sourceError);
     if (source) {

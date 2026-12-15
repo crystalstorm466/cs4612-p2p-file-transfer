@@ -48,7 +48,11 @@ PeerController::~PeerController() {
     }
 }
 
-
+// In src/qt/PeerController.cpp
+// m_peer->set_status_callback([this](const std::string &msg) {
+//     // Safely bridge the std::string to Qt's emit_status
+//     emit_status(QString::fromStdString(msg));
+// });
 
 void PeerController::browse() {
     QJniObject activity(QNativeInterface::QAndroidApplication::context());

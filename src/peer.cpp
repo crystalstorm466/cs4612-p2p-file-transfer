@@ -16,11 +16,6 @@
 #include <netdb.h>
 #include <algorithm>
 #include <utility>
-#if defined(Q_OS_ANDROID)
-
-#include<QJniObject>
-#include <QStandardPaths>
-#endif
 
 
 namespace {
@@ -249,18 +244,40 @@ void Peer::handle_peer_connection(int sock) {
         std::lock_guard<std::mutex> lock(m_shared_mutex);
         const auto it = std::find_if(m_shared_files.begin(), m_shared_files.end(),
                                      [&filename](const auto &item) {
-                                         return item && item->key() == filename;
+
+                                        // return item && item->key() == filename;
+
+                                         std::filesystem::path itemPath(item->key());
+                                         std::filesystem::path reqPath(filename);
+                                         return itemPath.filename() == reqPath.filename();
                                     });
-        if (it != m_shared_files.end()) source = *it;
+        if (m_shared_files.size() > 0) {
+            emit_status("size of m_shared_files is more than 0.");
+        } else {
+            emit_status("size of m_shared_files is 0");
+        }
+        emit_status("The size of m_shared_files is: " + m_shared_files.size());
+        if (it != m_shared_files.end()) {
+            source = *it;
+
+            std::filesystem::path reqPath(filename);
+            std::filesystem::path itemPath((*it)->key());
+            emit_status("Found matching file path: " + itemPath.filename().string());
+
+        } else {
+            emit_status("No match found for requested file: " + filename + " Requested path is: ");
+
+        }
 
     }
     //auto reader = source ? source->open() : nullptr;
     if (!source) {
-          emit_status("[SEEDER] No shared source matches request: " + filename);
+          emit_status("[CLIENT] No shared source matches request: " + filename);
         // header.type = PeerMsgType::FILE_NOT_FOUND;
         // header.length = 0;
         // send_all(sock, &header, sizeof(header));
         // close(sock);
+        close(sock); //if you dont close it the app freezes lol
         return;
     }
     auto reader = source->open();
@@ -550,7 +567,7 @@ bool Peer::download_file(const std::string& filename, const std::string& save_pa
     }
 
     if (connect(sock, res->ai_addr, res->ai_addrlen) < 0) {
-        emit_status("[Error] Could not connect to peer.");
+        emit_status("[Error] Could not connect to peer. ");
         close(sock);
         freeaddrinfo(res);
         return false;
@@ -599,18 +616,24 @@ bool Peer::download_file(const std::string& filename, const std::string& save_pa
     if (!save_path.empty()) {
         out_filename = save_path;
     } else {
-        std::string base_name = "downloaded_" + std::filesystem::path(filename).filename().string();
 
-#if defined(Q_OS_ANDROID)
-        QString downloadDir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
-        if (downloadDir.isEmpty()) {
-            downloadDir = QStandardPaths::AppLocalDataLocation);
-        }
-        out_filename = downloadDir.toStdString() + "/" + base_name;
+        std::string base_name = "downloaded_" + std::filesystem::path(filename).filename().string();
+        emit_status("Debug: line 621");
+
+#if defined(P2P_BUILD_ANDROID) || defined(__ANDROID__)
+
+        emit_status("Debug: line 625");
+        std::string targetDir = "/data/data/com.cardinalsystem.p2pfiletransfer/files";
+        std::filesystem::create_directories(targetDir);
+        out_filename = targetDir + "/" + base_name;
+        emit_status("Debug: " + out_filename);
+
 #else
         out_filename = base_name;
 #endif
+        emit_status("Debug: line 634");
     }
+    emit_status("[Info] Attempting to save download to: " + out_filename);
     std::ofstream os(out_filename, std::ios::binary);
         if (!os) {
             emit_status("[Error] Could not open output file: " + out_filename);
