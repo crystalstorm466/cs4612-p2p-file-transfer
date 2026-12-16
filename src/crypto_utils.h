@@ -2,16 +2,21 @@
 #define CRYPTO_UTILS_H
 
 #include <botan/auto_rng.h>
+#include <botan/system_rng.h>
 #include <botan/cipher_mode.h>
 #include <botan/hash.h>
 #include <botan/kdf.h>
 #include <botan/pubkey.h>
+#include <botan/pk_keys.h>
+#include <botan/pk_kem.h>
+#include <botan/exceptn.h>
 #include <botan/secmem.h>
-#include <botan/system_rng.h>
 #include <botan/x25519.h> // Changed from x25519.h
+#include <botan/x509_key.h>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <cstring>
 #include <vector>
 
 class P2PCrypto {

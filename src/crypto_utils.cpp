@@ -23,21 +23,30 @@ std::vector<uint8_t> P2PCrypto::get_public_key() const {
 
 void P2PCrypto::derive_shared_secret(const std::vector<uint8_t> &peer_pub) {
   Botan::PK_Key_Agreement ka(m_priv_key, Botan::system_rng(), "Raw");
-  
-  // Botan 2 requires pointer and length for derive_key
+  //PK_KEM_Encryptor takes only std::vector<uint8_t>& peer_pub so we need to split the peer's hybrid public key into x25519 and ml-kem part
+
+  auto x25519_enc = Botan::PK_KEM_Encryptor(peer_x25519_pub, Botan::system_rng(), "HKDF(SHA-256)");
+  auto mlkem_enc  = Botan::PK_KEM_Encryptor(peer_mlkem_pub,  Botan::system_rng(), "HKDF(SHA-256)");
+
+  auto x_encaps = x25519_enc.encrypt(Botan::system_rng(), 32);
+  auto m_encaps = mlkem_enc.encrypt(Botan::system_rng(), 32);
+
+
   auto shared_secret = ka.derive_key(0, peer_pub.data(), peer_pub.size()).bits_of();
 
+
+
+  auto kem = Botan::KEM_Encryption::create("X25519+ML-KEM-768");
+  auto enc = kem->encapsulate(m_priv_key.public_value());
+  Botan::secure_vector<uint8_t> combined;
+  combined += shared_secret;
   auto kdf = Botan::KDF::create("HKDF(SHA-256)");
+
   std::string salt_str = "p2p_file_transfer";
   std::vector<uint8_t> salt(salt_str.begin(), salt_str.end());
 
-  // Botan 2 KDF derive_key returns the key directly rather than taking an output vector reference
+  m_session_key = kdf->derive_key(32, combined, salt, {});
   m_session_key.resize(32);
-  m_session_key = kdf->derive_key(32,
-                                  std::span(shared_secret),
-                                  std::span(salt),
-                                  {}
-                                  );
 
   m_enc->set_key(m_session_key);
   m_dec->set_key(m_session_key);
