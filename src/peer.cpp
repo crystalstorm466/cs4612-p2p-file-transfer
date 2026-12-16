@@ -160,7 +160,7 @@ void Peer::seeder_loop() {
 std::vector<uint8_t> serialize_handshake_resp(const HandshakeResp& r) {
     std::vector<uint8_t> out;
     auto put =[&](const std::vector<uint8_t>& v) {
-        uint32_t n = static_cast<uint8_t>(v.size());
+        uint32_t n = static_cast<uint32_t>(v.size());
         //since out is a uint8 vector but n is uint32 so we take the uint32 address and interpret it as uint8 so treat the 4 bytes of n each as 4 invidividual bytes
         // it does not convert the vale of n to 8 bytes. It converts the pointer.
         //reinterpret_cast -> points to first byte of n
@@ -179,10 +179,30 @@ std::vector<uint8_t> serialize_handshake_resp(const HandshakeResp& r) {
 HandshakeResp deserialize_handshake_resp(const std::vector<uint8_t>& blob) {
     HandshakeResp r;
     size_t off = 0;
+    /* wire layout
+     * offset 0..4   : uint32 - 32 (length of public key)
+     * offset 4..36  : x25519 public key bytes (32)
+     * offset 36..40 : uint32 = 1088 (or der len) length of ml-kem encapsulated_mlkem
+     * offset 40..1128 : ML-KEM encapsulated bytes
+     * offset 1128..1132 : uint32 = 16 (len of salt)
+     * offset 1132..1149 : salt bytes
+     */
+
     auto get = [&](std::vector<std::uint8_t>& dst) {
+
+        //1 read 4-byte length w/ bounds checking
+        if (off + sizeof(uint32_t) > blob.size())
+            throw Botan::Decoding_Error("deserialize_handshake_resp: truncated len");
         uint32_t n = 0;
+
         std::memcpy(&n, blob.data() + off, sizeof(n));
-        off+= n;
+        off+= sizeof(n); //advance past the 4-byte len
+
+        //2 bounds check the payload
+        if (off + n > blob.size())
+            throw Botan::Decoding_Error("deserialize_handshake_resp: truncated payload");
+        dst.assign(blob.begin() + off, blob.begin() + off + n);
+        off += n; // advance past payload
     };
     get(r.encapsulated_x25519);
     get(r.encapsulated_mlkem);
@@ -439,7 +459,6 @@ void Peer::cancel_download() {
 bool Peer::download_file(const std::string& filename, const std::string& save_path,
                          ProgressFn progress) {
     m_cancel = false;
-
     int tracker_sock = connect_to_tracker();
     if (tracker_sock < 0) {
         emit_status("[Error] Tracker unreachable.");
@@ -448,12 +467,10 @@ bool Peer::download_file(const std::string& filename, const std::string& save_pa
 
     TrackerReqHeader header{TrackerMsgType::FIND};
     send_all(tracker_sock, &header, sizeof(header));
-
     FindFileReq req{};
     strncpy(req.filename, filename.c_str(), sizeof(req.filename) - 1);
     req.filename[sizeof(req.filename) - 1] = '\0';
     send_all(tracker_sock, &req, sizeof(req));
-
     uint32_t num_peers = 0;
     if (!recv_all(tracker_sock, &num_peers, sizeof(num_peers)) || num_peers == 0) {
         emit_status("[Error] File not found or no peers available.");
@@ -471,7 +488,6 @@ bool Peer::download_file(const std::string& filename, const std::string& save_pa
     struct addrinfo hints{}, *res;
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
-
     if (getaddrinfo(target_peer.ip, std::to_string(target_peer.port).c_str(), &hints, &res) != 0) {
         emit_status("[Error] Could not resolve peer IP.");
         return false;
@@ -482,7 +498,6 @@ bool Peer::download_file(const std::string& filename, const std::string& save_pa
         freeaddrinfo(res);
         return false;
     }
-
     if (connect(sock, res->ai_addr, res->ai_addrlen) < 0) {
         emit_status("[Error] Could not connect to peer.");
         close(sock);
@@ -490,12 +505,9 @@ bool Peer::download_file(const std::string& filename, const std::string& save_pa
         return false;
     }
     freeaddrinfo(res);
-
     m_download_sock = sock;
-
     auto crypto = std::make_unique<P2PCrypto>();
     auto my_pub = crypto->serialize_my_public_keys();
-    emit_status("[Test] Line 498");
 
     PeerHeader pheader { PeerMsgType::HANDSHAKE_INIT,
         static_cast<uint32_t>(my_pub.size()) };
@@ -510,16 +522,18 @@ bool Peer::download_file(const std::string& filename, const std::string& save_pa
         h_resp.type != PeerMsgType::HANDSHAKE_RESP) {
             close(sock);m_download_sock = -1; return false;
         }
+
     std::vector<uint8_t> resp_blob(h_resp.length);
     if (!recv_all(sock, resp_blob.data(), h_resp.length)) {
         close(sock); m_download_sock = -1; return false;
     }
 
-
     HandshakeResp resp;
+
     try {
         resp = deserialize_handshake_resp(resp_blob);
         crypto->respond_handshake(resp);
+
     } catch (const std::exception* e) {
         emit_status(std::string("[error] Handshake failed: ") + e->what());
         close(sock); m_download_sock = -1; return false;
