@@ -156,26 +156,86 @@ void Peer::seeder_loop() {
     }
 }
 
+
+std::vector<uint8_t> serialize_handshake_resp(const HandshakeResp& r) {
+    std::vector<uint8_t> out;
+    auto put =[&](const std::vector<uint8_t>& v) {
+        uint32_t n = static_cast<uint8_t>(v.size());
+        //since out is a uint8 vector but n is uint32 so we take the uint32 address and interpret it as uint8 so treat the 4 bytes of n each as 4 invidividual bytes
+        // it does not convert the vale of n to 8 bytes. It converts the pointer.
+        //reinterpret_cast -> points to first byte of n
+        //reinterpret_cast + 4 -> points one past the fouth byte of
+        out.insert(out.end(), reinterpret_cast<const uint8_t*>(&n),
+                   reinterpret_cast<const uint8_t*>(&n) + 4);
+        out.insert(out.end(), v.begin(), v.end());
+    };
+    put(r.encapsulated_x25519);
+    put(r.encapsulated_mlkem);
+    put(r.salt);
+
+    return out;
+}
+
+HandshakeResp deserialize_handshake_resp(const std::vector<uint8_t>& blob) {
+    HandshakeResp r;
+    size_t off = 0;
+    auto get = [&](std::vector<std::uint8_t>& dst) {
+        uint32_t n = 0;
+        std::memcpy(&n, blob.data() + off, sizeof(n));
+        off+= n;
+    };
+    get(r.encapsulated_x25519);
+    get(r.encapsulated_mlkem);
+    get(r.salt);
+    return r;
+}
 void Peer::handle_peer_connection(int sock) {
     auto crypto = std::make_unique<P2PCrypto>();
-
+   //receiver initator's public keys
     PeerHeader header;
-    if (!recv_all(sock, &header, sizeof(header)) || header.type != PeerMsgType::HANDSHAKE) {
+    if (!recv_all(sock, &header, sizeof(header)) || header.type != PeerMsgType::HANDSHAKE_INIT) {
         close(sock); return;
     }
+    std::vector<uint8_t> pub_blob(header.length);
+    if (!recv_all(sock, pub_blob.data(), header.length)) { close(sock); return; }
 
-    std::vector<uint8_t> peer_pub(header.length);
-    if (!recv_all(sock, peer_pub.data(), header.length)) {
+    PeerKeys peer;
+    try {
+        peer = P2PCrypto::parse_peer_public_keys(pub_blob);
+    } catch (const Botan::Exception&) {
         close(sock); return;
     }
+    //2 encapsulate and build response
 
-    auto my_pub = crypto->get_public_key();
-    header.type = PeerMsgType::HANDSHAKE;
-    header.length = my_pub.size();
-    send_all(sock, &header, sizeof(header));
-    send_all(sock, my_pub.data(), my_pub.size());
+   HybridKemResult kem = crypto->initiate_handshakes(peer);
+   //kem.shared_key -> Kem shared secret (botan::secure_vector)
+   //kem.encapsulated_x25519 -> wire blob to send
+   //kem.encapsulated_mlkem -> wire blob to send
+   const std::string salt_str = "p2p_file_transfer";
+   std::vector<uint8_t> salt_bytes(salt_str.begin(), salt_str.end());
+   HandshakeResp resp{
+       .encapsulated_x25519 = std::move(kem.encapsulated_x25519),
+       .encapsulated_mlkem  = std::move(kem.encapsulated_mlkem),
+       .salt                = std::move(salt_bytes),   // must match KDF input
+   };
 
-    crypto->derive_shared_secret(peer_pub);
+    auto blob = serialize_handshake_resp(resp);
+
+    PeerHeader out_h { PeerMsgType::HANDSHAKE_RESP, blob.size()};
+    send_all(sock, &out_h ,sizeof(out_h) );
+    send_all(sock, blob.data() , blob.size() );
+    // //std::vector<uint8_t> peer_pub(header.length);
+    // if (!recv_all(sock, blob.data(), header.length)) {
+    //     close(sock); return;
+    // }
+    //
+    // auto my_pub = crypto->get_public_key();
+    // header.type = PeerMsgType::HANDSHAKE;
+    // header.length = my_pub.size();
+    // send_all(sock, &header, sizeof(header));
+    // send_all(sock, my_pub.data(), my_pub.size());
+    //
+    // crypto->derive_shared_secret(peer_pub);
 
     // Receive download request (Encrypted)
     uint32_t enc_req_len = 0;
@@ -434,27 +494,39 @@ bool Peer::download_file(const std::string& filename, const std::string& save_pa
     m_download_sock = sock;
 
     auto crypto = std::make_unique<P2PCrypto>();
-    auto my_pub = crypto->get_public_key();
+    auto my_pub = crypto->serialize_my_public_keys();
+    emit_status("[Test] Line 498");
 
-    PeerHeader pheader{PeerMsgType::HANDSHAKE, static_cast<uint32_t>(my_pub.size())};
-    send_all(sock, &pheader, sizeof(pheader));
-    send_all(sock, my_pub.data(), my_pub.size());
+    PeerHeader pheader { PeerMsgType::HANDSHAKE_INIT,
+        static_cast<uint32_t>(my_pub.size()) };
 
-    if (!recv_all(sock, &pheader, sizeof(pheader)) || pheader.type != PeerMsgType::HANDSHAKE) {
-        close(sock);
-        m_download_sock = -1;
-        return false;
+    if (!send_all(sock, &pheader,sizeof(pheader)) ||
+        !send_all(sock, my_pub.data(), my_pub.size())) {
+            close(sock); m_download_sock = -1; return false;
+        }
+    //2. receive server's keys + salt
+    PeerHeader h_resp;
+    if (!recv_all(sock, &h_resp, sizeof(h_resp)) ||
+        h_resp.type != PeerMsgType::HANDSHAKE_RESP) {
+            close(sock);m_download_sock = -1; return false;
+        }
+    std::vector<uint8_t> resp_blob(h_resp.length);
+    if (!recv_all(sock, resp_blob.data(), h_resp.length)) {
+        close(sock); m_download_sock = -1; return false;
     }
 
-    std::vector<uint8_t> peer_pub(pheader.length);
-    if (!recv_all(sock, peer_pub.data(), pheader.length)) {
-        close(sock);
-        m_download_sock = -1;
-        return false;
+
+    HandshakeResp resp;
+    try {
+        resp = deserialize_handshake_resp(resp_blob);
+        crypto->respond_handshake(resp);
+    } catch (const std::exception* e) {
+        emit_status(std::string("[error] Handshake failed: ") + e->what());
+        close(sock); m_download_sock = -1; return false;
     }
 
-    crypto->derive_shared_secret(peer_pub);
-    emit_status("[Info] ECDH Key exchange successful. AES connection established.");
+
+    emit_status("[Info] Hybrid X25519 + ML-KEM-768 AES connection established.");
 
     // Send encrypted filename request
     std::vector<uint8_t> enc_filename(filename.begin(), filename.end());

@@ -1,5 +1,6 @@
 #include "crypto_utils.h"
 #include <botan/hex.h>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <span>
@@ -9,6 +10,18 @@
 //   m_dec = Botan::Cipher_Mode::create("ChaCha20Poly1305",
 //                                      Botan::DECRYPTION);
 // }
+
+
+
+//Botan 3
+/*
+ * Public key / private key are abstract -> unique ptr
+ * Secret Botan::secure_vector<uint8_t>
+ * Public/wire bytes -> std::vector<uint8_t>
+ *
+*/
+
+
 
 
 P2PCrypto::P2PCrypto() : m_priv_key(Botan::system_rng()) {
@@ -21,32 +34,96 @@ std::vector<uint8_t> P2PCrypto::get_public_key() const {
   return m_priv_key.public_value();
 }
 
-void P2PCrypto::derive_shared_secret(const std::vector<uint8_t> &peer_pub) {
-  Botan::PK_Key_Agreement ka(m_priv_key, Botan::system_rng(), "Raw");
-  //PK_KEM_Encryptor takes only std::vector<uint8_t>& peer_pub so we need to split the peer's hybrid public key into x25519 and ml-kem part
+PeerKeys P2PCrypto::parse_peer_public_keys(std::span<const uint8_t> blob) {
+  size_t off = 0;
 
-  auto x25519_enc = Botan::PK_KEM_Encryptor(peer_x25519_pub, Botan::system_rng(), "HKDF(SHA-256)");
-  auto mlkem_enc  = Botan::PK_KEM_Encryptor(peer_mlkem_pub,  Botan::system_rng(), "HKDF(SHA-256)");
+  auto read_blob = [&]() -> std::vector<uint8_t> {
+    uint32_t n = 0;
+    if (off + sizeof(n) > blob.size())
+      throw Botan::Decoding_Error("parse_peer_public_keys: truncated len");
+    std::memcpy(&n, blob.data() + off ,sizeof(n));
+    off += sizeof(n);
+    if (off + n > blob.size())
+      throw Botan::Decoding_Error("parse_peer_public_keys: truncated payload");
 
-  auto x_encaps = x25519_enc.encrypt(Botan::system_rng(), 32);
-  auto m_encaps = mlkem_enc.encrypt(Botan::system_rng(), 32);
+    std::vector<uint8_t> v(blob.begin() + off, blob.begin() + off + n);
+    off += n;
+    return v;
+  };
+
+  auto x_bytes = read_blob();
+  auto m_bytes = read_blob();
+  PeerKeys k;
+
+  k.x25519_pub = Botan::X509::load_key(x_bytes);
+  k.mlkem_pub = Botan::X509::load_key(m_bytes);
+
+  return k;
+}
+
+std::vector<uint8_t> P2PCrypto::serialize_my_public_keys() const {
+  std::vector<uint8_t> out;
+  auto put = [&](const Botan::Public_Key& key) {
+    auto der = Botan::X509::BER_encode(key);
+    uint32_t n = static_cast<uint32_t>(der.size());
+    out.insert(out.end(), reinterpret_cast<const uint8_t*>(&n),
+                          reinterpret_cast<const uint8_t*>(&n) + 4);
+    out.insert(out.end(), der.begin(), der.end());
+  };
+
+  put(*x25519_priv->public_key());
+  put(*mlkem_priv->public_key());
+  return out;
+}
 
 
-  auto shared_secret = ka.derive_key(0, peer_pub.data(), peer_pub.size()).bits_of();
+HybridKemResult P2PCrypto::initiate_handshakes(const PeerKeys& peerk)  {
+  auto x_kem = Botan::PK_KEM_Encryptor(*peerk.x25519_pub, Botan::system_rng(), "HKDF(SHA-256)").encrypt(Botan::system_rng(), 32);
+  auto m_kem = Botan::PK_KEM_Encryptor(*peerk.mlkem_pub, Botan::system_rng(), "HKDF(SHA-256)").encrypt(Botan::system_rng(), 32);
 
-
-
-  auto kem = Botan::KEM_Encryption::create("X25519+ML-KEM-768");
-  auto enc = kem->encapsulate(m_priv_key.public_value());
   Botan::secure_vector<uint8_t> combined;
-  combined += shared_secret;
-  auto kdf = Botan::KDF::create("HKDF(SHA-256)");
-
+  combined += x_kem.shared_key();
+  combined += m_kem.shared_key();
   std::string salt_str = "p2p_file_transfer";
   std::vector<uint8_t> salt(salt_str.begin(), salt_str.end());
 
-  m_session_key = kdf->derive_key(32, combined, salt, {});
-  m_session_key.resize(32);
+  auto kdf = Botan::KDF::create("HKDF(SHA-256)");
+  m_session_key = kdf->derive_key(32,
+                                  std::span<const uint8_t>(combined.data(), combined.size()),
+                                  std::span<const uint8_t>(salt),
+                                  std::span<const uint8_t>(
+                                    reinterpret_cast<const uint8_t*>(HANDSHAKE_LABEL.data()),
+                                                           HANDSHAKE_LABEL.size()));
+
+  HybridKemResult r;
+  r.shared_key = std::move(combined);
+  r.encapsulated_x25519 = x_kem.encapsulated_shared_key();
+  r.encapsulated_mlkem = m_kem.encapsulated_shared_key();
+
+  return r;
+}
+
+void P2PCrypto::respond_handshake(const HandshakeResp& msg) {
+  //decapsulate w/ own private keys basically opposite of what we just did in initiate_handshakes()
+
+  Botan::PK_KEM_Decryptor xkem_dec(*x25519_priv, Botan::system_rng(), "HKDF(SHA-256)");
+  Botan::PK_KEM_Decryptor mkem_dec(*mlkem_priv, Botan::system_rng(), "HKDF(SHA-256)");
+
+  auto x_shared = xkem_dec.decrypt(msg.encapsulated_x25519, 32, msg.salt);
+  auto m_shared = mkem_dec.decrypt(msg.encapsulated_mlkem,  32, msg.salt);
+
+  Botan::secure_vector<uint8_t> combined;
+  combined += x_shared;
+  combined += m_shared;
+
+  auto kdf = Botan::KDF::create("HKDF(SHA-256)");
+
+  m_session_key = kdf->derive_key(32,
+                                  std::span<const uint8_t>(combined.data(), combined.size()),
+                                  std::span<const uint8_t>(msg.salt),
+                                  std::span<const uint8_t>(
+                                    reinterpret_cast<const uint8_t*>(HANDSHAKE_LABEL.data()),
+                                                           HANDSHAKE_LABEL.size()));
 
   m_enc->set_key(m_session_key);
   m_dec->set_key(m_session_key);

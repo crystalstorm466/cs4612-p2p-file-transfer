@@ -40,7 +40,9 @@ enum class PeerMsgType : uint8_t {
     CHUNK_DATA = 3,
     CHUNK_END = 4,
     FILE_NOT_FOUND = 5,
-    FILE_SIZE = 6
+    FILE_SIZE = 6,
+    HANDSHAKE_INIT = 7,
+    HANDSHAKE_RESP = 8,
 };
 
 struct PeerHeader {
