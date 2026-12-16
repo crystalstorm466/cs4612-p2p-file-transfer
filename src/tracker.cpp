@@ -86,25 +86,16 @@ void Tracker::handle_client(int client_sock, sockaddr_in client_addr) {
                     return p.info.port == req.peer_port && strcmp(p.info.ip, pinfo.ip) == 0;
                 });
                 if (it != peers.end()) {
-                    it->last_seen = now;
+                    it->last_seen = now; //refresh -> silent
                 } else {
                     peers.push_back({pinfo, now});
+                    std::cout << std::unitbuf << "[Tracker] Registered file: " << fname << " from " << pinfo.ip << ":" << pinfo.port << "\n";
+
                 }
 
-                //               // Avoid duplicates
-                //               bool exists = false;
-                //             //  for(const auto& p : m_files[fname]) {
-                //               for (const auto& p : m_files[pinfo.info, pinfo.last_seen])
-                //                   if (strcmp(p.ip, pinfo.ip) == 0 && p.port == pinfo.port) {
-                //                       exists = true;
-                //                       break;
-                //                   }
-                //               }
-                //
-                //               if (!exists) {
-                //                   m_files[fname].push_back(pinfo);
-                //               }
-                std::cout << std::unitbuf << "[Tracker] Registered file: " << fname << " from " << pinfo.ip << ":" << pinfo.port << "\n";
+
+
+
             }
         } else if (header.type == TrackerMsgType::FIND) {
             FindFileReq req;
@@ -221,7 +212,7 @@ void Tracker::handle_client(int client_sock, sockaddr_in client_addr) {
                     if (peers.empty()) {
                         m_files.erase(it); /// removes from list
                     }
-                    std::cout << "[Tracker] Unreistered " << fname << " from " << peer_ip << ":" << req.peer_port << "\n";
+                    std::cout << "[Tracker] Unregistered " << fname << " from " << peer_ip << ":" << req.peer_port << "\n";
                 }
             }
         }
